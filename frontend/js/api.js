@@ -1,6 +1,22 @@
 async function requestJson(url, options = {}) {
   const res = await fetch(url, { credentials: 'same-origin', ...options });
-  const data = await res.json();
+  const raw = await res.text();
+  let data = {};
+  if (raw) {
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      if (!res.ok) {
+        const snippet = raw.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
+        const err = new Error(
+          `Server mengembalikan error HTTP ${res.status}${snippet ? `: ${snippet}` : ' (respons bukan JSON)'}`
+        );
+        err.status = res.status;
+        throw err;
+      }
+      throw new Error('Respons server tidak valid (bukan JSON). Coba muat ulang halaman atau perkecil ukuran file/batch.');
+    }
+  }
   if (!res.ok) {
     const err = new Error(data.error || `Request failed (${res.status})`);
     err.status = res.status;

@@ -22,6 +22,7 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
     images: [], // [{ fileName, mimeType, base64, dataUrl }]
     // PDF & text state
     fileName: '',
+    fileSizeBytes: 0,
     pdfBase64: '',
     rawText: '',
     sourceLabel: '',
@@ -489,8 +490,17 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
           ? `<div class="dropzone" id="pdfDropzone" style="margin-top:12px">
               <input type="file" id="pdfFileInput" accept="application/pdf,.pdf" hidden>
               <div>${icon('upload', 26)}</div>
-              <div style="font-weight:600;margin-top:6px">${st.fileName ? esc(st.fileName) : 'Klik atau seret file PDF soal CPNS ke sini'}</div>
+              <div style="font-weight:600;margin-top:6px">${
+                st.fileName
+                  ? `${esc(st.fileName)}${st.fileSizeBytes ? ` (${(st.fileSizeBytes / 1048576).toFixed(1)} MB)` : ''}`
+                  : 'Klik atau seret file PDF soal CPNS ke sini'
+              }</div>
               <div class="m" style="font-size:12.5px;margin-top:3px">Mendukung PDF digital maupun PDF hasil scan (dengan AI Smart PDF Reader). Maksimal ~20 MB.</div>
+              ${
+                st.fileSizeBytes > 20 * 1048576
+                  ? `<div class="del" style="font-size:12.5px;margin-top:6px">Peringatan: Ukuran PDF (${(st.fileSizeBytes / 1048576).toFixed(1)} MB) &gt; 20 MB bisa ditolak oleh API AI/server. Kompres PDF terlebih dahulu atau gunakan metode "Parser Teks Lokal" / "Tempel Teks".</div>`
+                  : ''
+              }
             </div>`
           : `<div class="opt" style="margin-top:12px">
               <label for="impRawText">Tempel Teks Soal CPNS</label>
@@ -1085,7 +1095,8 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
         const handleFile = async (file) => {
           if (!file) return;
           st.fileName = file.name;
-          if (!st.sourceLabel) st.sourceLabel = file.name.replace(/\.pdf$/i, '');
+          st.fileSizeBytes = Number(file.size) || 0;
+          st.sourceLabel = file.name.replace(/\.pdf$/i, '');
           const dataUrl = await readFileAsDataUrl(file);
           st.pdfBase64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
           render();

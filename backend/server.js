@@ -59,6 +59,7 @@ const server = http.createServer(async (req, res) => {
     sendJson(res, err.status || 500, { error: err.message });
   }
 });
+server.requestTimeout = 600000;
 
 function start() {
   const onListen = () => {

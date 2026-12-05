@@ -40,13 +40,20 @@ function sendJson(res, status, body, extraHeaders = {}) {
 async function readJsonBody(req) {
   const chunks = [];
   let totalBytes = 0;
+  let exceeded = false;
 
   for await (const chunk of req) {
     totalBytes += chunk.length;
     if (totalBytes > config.maxBodyBytes) {
-      throw createApiError(413, `Ukuran request melebihi batas (${Math.round(config.maxBodyBytes / 1048576)} MB)`);
+      exceeded = true;
+      chunks.length = 0;
+      continue;
     }
-    chunks.push(chunk);
+    if (!exceeded) chunks.push(chunk);
+  }
+
+  if (exceeded) {
+    throw createApiError(413, `Ukuran request melebihi batas (${Math.round(config.maxBodyBytes / 1048576)} MB)`);
   }
 
   const raw = Buffer.concat(chunks).toString('utf8');
