@@ -135,6 +135,7 @@ async function handleApiRequest(req, res, pathname) {
   }
 
   if (pathname === '/api/questions' && req.method === 'GET') {
+    requireAdmin(req);
     const urlObj = new URL(req.url, 'http://localhost');
     const cat = urlObj.searchParams.get('category');
     const source = urlObj.searchParams.get('source');

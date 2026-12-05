@@ -36,6 +36,8 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
     filterSource: 'all',
     searchQ: '',
     bankList: [],
+    page: 1,
+    pageSize: 15,
     showManualForm: false,
     manualAutoExpl: true,
     manualExtra: { keyTip: '', commonTrap: '', optionScores: null },
@@ -46,17 +48,33 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
   };
 
   async function refreshBank() {
-    const res = await api.getQuestions({
-      category: st.filterCat,
-      source: st.filterSource,
-      q: st.searchQ,
-    });
-    st.bankList = res.questions || [];
-    st.loaded = true;
-    render();
+    if (!getMeta().isAdmin) {
+      st.bankList = [];
+      st.loaded = false;
+      render();
+      return;
+    }
+    try {
+      const res = await api.getQuestions({
+        category: st.filterCat,
+        source: st.filterSource,
+        q: st.searchQ,
+      });
+      st.bankList = res.questions || [];
+      st.loaded = true;
+      render();
+    } catch (err) {
+      if (!(await handleAdminUnauthorized(err))) throw err;
+    }
   }
 
   async function ensureLoaded() {
+    if (!getMeta().isAdmin) {
+      st.bankList = [];
+      st.loaded = false;
+      render();
+      return;
+    }
     if (!st.loaded) await refreshBank();
     else render();
   }
@@ -533,12 +551,90 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
     if (!root) return;
     const meta = getMeta();
     const isAdmin = Boolean(meta.isAdmin);
+    if (!isAdmin) {
+      root.innerHTML = renderAdminGateCard();
+      bindEvents(root, meta);
+      return;
+    }
+
     const sources = meta.sources || [];
     const counts = meta.counts || { TWK: 0, TIU: 0, TKP: 0, total: 0 };
 
     const missingBankExpl = st.bankList.filter((q) => !String(q.explanation || '').trim()).length;
     const catsMeta = meta.categories || {};
     const breakdown = meta.sourceBreakdown || {};
+
+    // Sort in official section order and assign stable per-section numbers
+    const orderedEntries = [];
+    const sectionTotals = {};
+    for (const cat of SKD_ORDER) {
+      const items = st.bankList.filter((q) => q.category === cat);
+      sectionTotals[cat] = items.length;
+      items.forEach((q, idx) => {
+        orderedEntries.push({ q, cat, numInSec: idx + 1 });
+      });
+    }
+    // Include any non-standard category if ever present
+    st.bankList.forEach((q, idx) => {
+      if (!SKD_ORDER.includes(q.category)) {
+        orderedEntries.push({ q, cat: q.category || 'TWK', numInSec: idx + 1 });
+      }
+    });
+
+    const totalItems = orderedEntries.length;
+    const totalPages = Math.max(1, Math.ceil(totalItems / st.pageSize));
+    if (st.page > totalPages) st.page = totalPages;
+    if (st.page < 1) st.page = 1;
+    const startIdx = (st.page - 1) * st.pageSize;
+    const pageEntries = orderedEntries.slice(startIdx, startIdx + st.pageSize);
+    const showingFrom = totalItems ? startIdx + 1 : 0;
+    const showingTo = Math.min(totalItems, startIdx + pageEntries.length);
+
+    const buildPageTokens = () => {
+      if (totalPages <= 7) return Array.from({ length: totalPages }, (_, i) => i + 1);
+      const tokens = [1];
+      const left = Math.max(2, st.page - 1);
+      const right = Math.min(totalPages - 1, st.page + 1);
+      if (left > 2) tokens.push('...');
+      for (let p = left; p <= right; p++) tokens.push(p);
+      if (right < totalPages - 1) tokens.push('...');
+      tokens.push(totalPages);
+      return tokens;
+    };
+
+    const renderPaginationBar = (pos = 'bottom') => {
+      if (!totalItems) return '';
+      const tokens = buildPageTokens();
+      return `<div class="bk-pag ${pos === 'top' ? 'top' : ''}">
+        <div class="row" style="gap:8px">
+          <span class="m" style="font-size:12.5px">Menampilkan <b>${showingFrom}–${showingTo}</b> dari <b>${totalItems}</b> soal · Hal ${st.page}/${totalPages}</span>
+          ${
+            pos === 'top'
+              ? `<select class="js-bk-pagesize" aria-label="Jumlah soal per halaman" style="height:30px;font-size:12.5px">
+                  ${[10, 15, 25, 50].map((n) => `<option value="${n}" ${st.pageSize === n ? 'selected' : ''}>${n} / hal</option>`).join('')}
+                </select>`
+              : ''
+          }
+        </div>
+        ${
+          totalPages > 1
+            ? `<div class="bk-pag-btns">
+                <button type="button" class="btn-sm js-bk-page" data-page="1" ${st.page <= 1 ? 'disabled' : ''} title="Halaman Pertama">«</button>
+                <button type="button" class="btn-sm js-bk-page" data-page="${st.page - 1}" ${st.page <= 1 ? 'disabled' : ''} title="Sebelumnya">‹</button>
+                ${tokens
+                  .map((t) =>
+                    t === '...'
+                      ? '<span class="m" style="padding:0 4px">…</span>'
+                      : `<button type="button" class="btn-sm ${t === st.page ? 'p' : ''} js-bk-page" data-page="${t}">${t}</button>`
+                  )
+                  .join('')}
+                <button type="button" class="btn-sm js-bk-page" data-page="${st.page + 1}" ${st.page >= totalPages ? 'disabled' : ''} title="Berikutnya">›</button>
+                <button type="button" class="btn-sm js-bk-page" data-page="${totalPages}" ${st.page >= totalPages ? 'disabled' : ''} title="Halaman Terakhir">»</button>
+              </div>`
+            : ''
+        }
+      </div>`;
+    };
 
     const renderBankCard = (q, numInSec) => `<div class="rpt-q-card ${catClass(q.category) === 'tkp' ? 'tkp' : ''}" style="margin:8px 0">
       <div class="row-between">
@@ -549,18 +645,14 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
           <span class="pill">${esc(q.source)}</span>
           ${!q.explanation ? '<span class="pill warn">Belum ada pembahasan</span>' : ''}
         </div>
-        ${
-          isAdmin
-            ? `<div class="row" style="gap:6px">
-                ${
-                  meta.aiConfigured
-                    ? `<button type="button" class="btn-sm ghost js-gen-bank-expl" data-qid="${esc(q.id)}">${icon('sparkles', 14)}<span>${q.explanation ? 'Perbarui AI' : 'Generate Pembahasan AI'}</span></button>`
-                    : ''
-                }
-                <button type="button" class="btn-sm ghost del js-del-q" data-qid="${esc(q.id)}">${icon('trash', 14)}<span>Hapus</span></button>
-              </div>`
-            : ''
-        }
+        <div class="row" style="gap:6px">
+          ${
+            meta.aiConfigured
+              ? `<button type="button" class="btn-sm ghost js-gen-bank-expl" data-qid="${esc(q.id)}">${icon('sparkles', 14)}<span>${q.explanation ? 'Perbarui AI' : 'Generate Pembahasan AI'}</span></button>`
+              : ''
+          }
+          <button type="button" class="btn-sm ghost del js-del-q" data-qid="${esc(q.id)}">${icon('trash', 14)}<span>Hapus</span></button>
+        </div>
       </div>
       <p class="q" style="font-size:14.5px;margin:8px 0">${esc(q.question)}</p>
       <div class="m" style="font-size:12.5px">
@@ -570,14 +662,14 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
     </div>`;
 
     const groupedBankHtml = SKD_ORDER.map((cat) => {
-      const items = st.bankList.filter((q) => q.category === cat);
-      if (!items.length) return '';
+      const entries = pageEntries.filter((e) => e.cat === cat);
+      if (!entries.length) return '';
       return `<div class="bank-sec-group">
         <div class="bank-sec-head">
           <div class="row" style="gap:8px">
             <span class="cat-pill ${catClass(cat)}">Section ${esc(cat)}</span>
             <b>${esc(catsMeta[cat]?.name || cat)}</b>
-            <span class="pill">${items.length} Soal</span>
+            <span class="pill">${sectionTotals[cat] || entries.length} Soal</span>
           </div>
           ${
             onPracticeSection
@@ -585,7 +677,7 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
               : ''
           }
         </div>
-        ${items.map((q, idx) => renderBankCard(q, idx + 1)).join('')}
+        ${entries.map(({ q, numInSec }) => renderBankCard(q, numInSec)).join('')}
       </div>`;
     }).join('');
 
@@ -611,18 +703,14 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
           </div>
           ${st.bankStatus ? `<div class="m" style="font-size:12.5px;margin-top:6px">${st.bankStatus}</div>` : ''}
         </div>
-        ${
-          isAdmin
-            ? `<div class="row">
-                ${
-                  meta.aiConfigured && missingBankExpl > 0
-                    ? `<button type="button" class="btn-sm p" id="bkGenMissingBtn">${icon('sparkles', 14)}<span>Generate Pembahasan (${missingBankExpl} Soal Kosong)</span></button>`
-                    : ''
-                }
-                <button type="button" id="openManualBtn">${icon('plus', 15)}<span>Tambah Soal Manual</span></button>
-              </div>`
-            : ''
-        }
+        <div class="row">
+          ${
+            meta.aiConfigured && missingBankExpl > 0
+              ? `<button type="button" class="btn-sm p" id="bkGenMissingBtn">${icon('sparkles', 14)}<span>Generate Pembahasan (${missingBankExpl} Soal Kosong)</span></button>`
+              : ''
+          }
+          <button type="button" id="openManualBtn">${icon('plus', 15)}<span>Tambah Soal Manual</span></button>
+        </div>
       </div>
 
       <div class="form-grid-3" style="margin-top:12px">
@@ -658,16 +746,14 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
         st.filterSource !== 'all'
           ? `<div class="row" style="margin-bottom:10px">
               <button type="button" class="btn-sm p" id="bkLaunchPkgSim">${icon('clock', 14)}<span>Simulasi Paket "${esc(st.filterSource)}"</span></button>
-              ${
-                isAdmin
-                  ? `<button type="button" class="btn-sm ghost del" id="bkDelPkg">${icon('trash', 14)}<span>Hapus Semua Soal di Paket Ini</span></button>`
-                  : ''
-              }
+              <button type="button" class="btn-sm ghost del" id="bkDelPkg">${icon('trash', 14)}<span>Hapus Semua Soal di Paket Ini</span></button>
             </div>`
           : ''
       }
 
+      ${renderPaginationBar('top')}
       <div>${bankItemsHtml}</div>
+      ${totalPages > 1 ? renderPaginationBar('bottom') : ''}
     </div>`;
 
     bindEvents(root, meta);
@@ -676,6 +762,9 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
   async function handleAdminUnauthorized(err) {
     if (err?.status === 401) {
       st.loginError = 'Sesi admin berakhir atau belum login. Silakan login kembali.';
+      st.bankList = [];
+      st.loaded = false;
+      st.page = 1;
       await onRefreshMeta();
       render();
       return true;
@@ -696,7 +785,7 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
         try {
           await api.loginAdmin(username, password);
           await onRefreshMeta();
-          render();
+          await refreshBank();
         } catch (err) {
           st.loginError = err.message;
           render();
@@ -712,6 +801,9 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
         await api.logoutAdmin();
         st.previewQuestions = [];
         st.showManualForm = false;
+        st.bankList = [];
+        st.loaded = false;
+        st.page = 1;
         await onRefreshMeta();
         render();
       };
@@ -1487,6 +1579,7 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
           try {
             await api.deleteQuestionsBySource(st.filterSource);
             st.filterSource = 'all';
+            st.page = 1;
             await onRefreshMeta();
             await refreshBank();
           } catch (err) {
@@ -1496,21 +1589,50 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
       }
     }
 
-    // Bank filters & launch package simulation (available to all)
-    root.querySelector('#bkFilterCat').onchange = (e) => {
-      st.filterCat = e.target.value;
-      refreshBank();
-    };
-    root.querySelector('#bkFilterSrc').onchange = (e) => {
-      st.filterSource = e.target.value;
-      refreshBank();
-    };
+    // Bank filters, pagination & launch package simulation (admin only)
+    const filterCatEl = root.querySelector('#bkFilterCat');
+    if (filterCatEl) {
+      filterCatEl.onchange = (e) => {
+        st.filterCat = e.target.value;
+        st.page = 1;
+        refreshBank();
+      };
+    }
+    const filterSrcEl = root.querySelector('#bkFilterSrc');
+    if (filterSrcEl) {
+      filterSrcEl.onchange = (e) => {
+        st.filterSource = e.target.value;
+        st.page = 1;
+        refreshBank();
+      };
+    }
     let searchTimer;
-    root.querySelector('#bkSearch').oninput = (e) => {
-      st.searchQ = e.target.value;
-      clearTimeout(searchTimer);
-      searchTimer = setTimeout(refreshBank, 240);
-    };
+    const searchEl = root.querySelector('#bkSearch');
+    if (searchEl) {
+      searchEl.oninput = (e) => {
+        st.searchQ = e.target.value;
+        st.page = 1;
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(refreshBank, 240);
+      };
+    }
+
+    root.querySelectorAll('.js-bk-page').forEach((btn) => {
+      btn.onclick = () => {
+        const nextPage = Number(btn.dataset.page);
+        if (!Number.isFinite(nextPage) || nextPage === st.page) return;
+        st.page = nextPage;
+        render();
+        root.querySelector('#bkFilterCat')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      };
+    });
+    root.querySelectorAll('.js-bk-pagesize').forEach((sel) => {
+      sel.onchange = (e) => {
+        st.pageSize = Number(e.target.value) || 15;
+        st.page = 1;
+        render();
+      };
+    });
 
     const pkgSimBtn = root.querySelector('#bkLaunchPkgSim');
     if (pkgSimBtn) pkgSimBtn.onclick = () => onLaunchPackageSim(st.filterSource);
