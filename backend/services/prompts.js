@@ -75,12 +75,19 @@ function buildExplainQuestionPrompt({ questionObj, userAnswer = '' }) {
     .join('\n');
 
   const hasSavedExplanation = Boolean(String(questionObj.explanation || '').trim());
+  const savedAns = String(questionObj.correctAnswer || 'A').trim().toUpperCase();
+  const savedExplLine = hasSavedExplanation
+    ? `Pembahasan Tersimpan: "${String(questionObj.explanation).trim()}"\n`
+    : '';
   const tkpExtra =
     questionObj.category === 'TKP'
       ? hasSavedExplanation
         ? `Bobot Skor TKP tersimpan: ${JSON.stringify(questionObj.optionScores || {})}. Jelaskan mengapa opsi skor 5 paling tepat dibanding opsi skor 4 dan 3 berdasarkan nilai dasar ASN BerAKHLAK (koreksi jika ada yang kurang tepat).`
         : `Tentukan bobot skor TKP (5 paling ideal hingga 1 paling kurang tepat) berdasarkan nilai dasar ASN BerAKHLAK (catatan bobot saat ini: ${JSON.stringify(questionObj.optionScores || {})}, koreksi jika perlu) dan jelaskan alasan perbandingannya.`
-      : `Catatan Kunci Tersimpan: ${questionObj.correctAnswer || 'belum terverifikasi'}. Hitung dan analisis soal ini secara mandiri terlebih dahulu dengan 100% teliti. Jika kunci tersimpan sudah tepat, jelaskan langkah menemukannya. Jika setelah dihitung/dianalisis kunci tersimpan ternyata keliru, JANGAN memaksakan jawaban yang salah — perbaiki "correctAnswer" ke huruf yang benar, isi "verifiedOptionText" dengan teks opsi yang benar, dan jelaskan jawaban sebenarnya secara jelas dan jujur (tambahkan 1 baris catatan singkat di Kesimpulan jika kunci tersimpan sebelumnya keliru).`;
+      : `Kunci Tersimpan: ${savedAns}.
+${savedExplLine}Analisis soal secara teliti.
+- Jika kunci tersimpan (${savedAns}) sudah benar atau soal bersifat nuansa/interpretasi dan tidak ada opsi lain yang secara objektif lebih benar, PERTAHANKAN "correctAnswer": "${savedAns}" dan jelaskan mengapa opsi tersebut yang dipilih.
+- HANYA ubah "correctAnswer" jika terbukti secara objektif salah (misalnya hasil hitungan matematika, silogisme, atau fakta hukum/KBBI jelas-jelas menunjuk opsi lain yang lebih tepat). JANGAN mengganti kunci menjadi "A" jika opsi A sendiri tidak memenuhi pertanyaan!`;
 
   return `Kamu adalah Tutor Ahli SKD CPNS Indonesia. Berikan pembahasan yang akurat, terstruktur rapi, dan sangat mudah dibaca untuk soal berikut.
 
@@ -98,7 +105,7 @@ ${READABLE_EXPLANATION_RULE}
 
 Balas HANYA dengan JSON valid tanpa markdown:
 {
-  "correctAnswer": "A",
+  "correctAnswer": "${savedAns}",
   "verifiedOptionText": "salin persis teks dari pilihan yang benar sesuai correctAnswer",
   "explanation": "pembahasan terstruktur rapi dengan \\n antar bagian (Diketahui / Langkah Penyelesaian / Kesimpulan), tanpa monolog internal",
   "optionAnalysis": [
