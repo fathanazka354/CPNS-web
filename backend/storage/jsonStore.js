@@ -28,11 +28,21 @@ function writeQuestions(list) {
 function addQuestionsToBank(newQuestions, fallbackSource = 'Bank Lokal') {
   const existing = readQuestions();
   const existingIds = new Set(existing.map((q) => q.id));
+  const stemKey = (q) =>
+    `${String(q.source || '').trim().toLowerCase()}::${String(q.question || '')
+      .replace(/^(?:soal\s*)?\d{1,3}\s*[.)]\s+/i, '')
+      .toLowerCase()
+      .replace(/\s+/g, ' ')
+      .trim()}`;
+  const seenSameSource = new Set(existing.map(stemKey));
   const added = [];
 
   for (const raw of Array.isArray(newQuestions) ? newQuestions : [newQuestions]) {
     const normalized = normalizeQuestion(raw, fallbackSource);
     if (!normalized) continue;
+    const sk = stemKey(normalized);
+    if (seenSameSource.has(sk)) continue;
+    seenSameSource.add(sk);
     while (existingIds.has(normalized.id)) {
       normalized.id = `${normalized.category.toLowerCase()}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     }

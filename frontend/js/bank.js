@@ -43,6 +43,8 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
     bankList: [],
     page: 1,
     pageSize: 15,
+    editingId: null,
+    editDraft: null,
     showManualForm: false,
     manualAutoExpl: true,
     manualExtra: { keyTip: '', commonTrap: '', optionScores: null },
@@ -712,30 +714,109 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
       </div>`;
     };
 
-    const renderBankCard = (q, numInSec) => `<div class="rpt-q-card ${catClass(q.category) === 'tkp' ? 'tkp' : ''}" style="margin:8px 0">
-      <div class="row-between">
-        <div class="row" style="gap:6px">
-          <b>#${numInSec}</b>
-          <span class="cat-pill ${catClass(q.category)}">${esc(q.category)}</span>
-          <span class="pill">${esc(q.subCategory)}</span>
-          <span class="pill">${esc(q.source)}</span>
-          ${!q.explanation ? '<span class="pill warn">Belum ada pembahasan</span>' : ''}
+    const renderBankCard = (q, numInSec) => {
+      const isEditing = st.editingId === String(q.id) && st.editDraft;
+      if (isEditing) {
+        const d = st.editDraft;
+        const subOpts = catsMeta[d.category]?.subCategories || [];
+        return `<div class="imp-card" style="margin:10px 0;border-color:var(--p)" data-edit-qid="${esc(q.id)}">
+          <div class="row-between" style="margin-bottom:8px">
+            <div class="row" style="gap:6px">
+              <b>Edit Soal #${numInSec}</b>
+              <select id="edCat" style="height:30px;font-size:12.5px">
+                ${SKD_ORDER.map((c) => `<option value="${c}" ${d.category === c ? 'selected' : ''}>${c}</option>`).join('')}
+              </select>
+              <select id="edSub" style="height:30px;font-size:12.5px">
+                ${subOpts.map((s) => `<option value="${esc(s)}" ${d.subCategory === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}
+              </select>
+            </div>
+            <button type="button" class="btn-sm ghost" id="bkCancelEditBtn">${icon('x', 14)}<span>Batal</span></button>
+          </div>
+          <div class="opt">
+            <label for="edQ">Pertanyaan</label>
+            <textarea id="edQ" style="min-height:75px">${esc(d.question)}</textarea>
+          </div>
+          <div class="form-grid" style="margin:8px 0">
+            ${OPTION_KEYS.map(
+              (k) => `<div class="opt">
+                <label for="edOpt${k}">Opsi ${k}${d.category === 'TKP' ? ` (Skor 1–5)` : ''}</label>
+                <div class="row" style="gap:6px">
+                  <input id="edOpt${k}" type="text" value="${esc(d.options?.[k] || '')}" style="flex:1">
+                  ${
+                    d.category === 'TKP'
+                      ? `<select id="edScore${k}" style="width:74px" aria-label="Skor Opsi ${k}">
+                          ${[5, 4, 3, 2, 1].map((sc) => `<option value="${sc}" ${Number(d.optionScores?.[k] ?? 1) === sc ? 'selected' : ''}>Skor ${sc}</option>`).join('')}
+                        </select>`
+                      : ''
+                  }
+                </div>
+              </div>`
+            ).join('')}
+            <div class="opt">
+              <label for="edAns">${d.category === 'TKP' ? 'Opsi Skor 5 (Terbaik)' : 'Kunci Jawaban'}</label>
+              <select id="edAns">
+                ${OPTION_KEYS.map((k) => `<option value="${k}" ${d.correctAnswer === k ? 'selected' : ''}>${k} · ${esc((d.options?.[k] || '').slice(0, 40))}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+          <div class="opt">
+            <label for="edExpl">Pembahasan</label>
+            <textarea id="edExpl" style="min-height:75px">${esc(d.explanation || '')}</textarea>
+          </div>
+          <div class="form-grid" style="margin:8px 0">
+            <div class="opt">
+              <label for="edTip">Trik Cepat (Opsional)</label>
+              <input id="edTip" type="text" value="${esc(d.keyTip || '')}">
+            </div>
+            <div class="opt">
+              <label for="edTrap">Jebakan Umum (Opsional)</label>
+              <input id="edTrap" type="text" value="${esc(d.commonTrap || '')}">
+            </div>
+          </div>
+          <div class="row">
+            <button type="button" class="p" id="bkSaveEditBtn" data-qid="${esc(q.id)}">${icon('check', 15)}<span>Simpan Perubahan</span></button>
+            <span class="m" id="edErr"></span>
+          </div>
+        </div>`;
+      }
+
+      const optsSummary = OPTION_KEYS.map((k) => {
+        const txt = q.options?.[k];
+        if (!txt) return '';
+        const isKey = q.correctAnswer === k;
+        const tkpBadge = q.category === 'TKP' && q.optionScores?.[k] ? ` (Skor ${q.optionScores[k]})` : '';
+        return `<span class="pill ${isKey ? 'ok' : ''}" style="font-size:12px"><b>${k}.</b> ${esc(txt.slice(0, 60))}${txt.length > 60 ? '...' : ''}${esc(tkpBadge)}</span>`;
+      })
+        .filter(Boolean)
+        .join('');
+
+      return `<div class="rpt-q-card ${catClass(q.category) === 'tkp' ? 'tkp' : ''}" style="margin:8px 0">
+        <div class="row-between">
+          <div class="row" style="gap:6px">
+            <b>#${numInSec}</b>
+            <span class="cat-pill ${catClass(q.category)}">${esc(q.category)}</span>
+            <span class="pill">${esc(q.subCategory)}</span>
+            <span class="pill">${esc(q.source)}</span>
+            ${!q.explanation ? '<span class="pill warn">Belum ada pembahasan</span>' : ''}
+          </div>
+          <div class="row" style="gap:6px">
+            <button type="button" class="btn-sm ghost js-edit-q" data-qid="${esc(q.id)}">Edit</button>
+            ${
+              meta.aiConfigured
+                ? `<button type="button" class="btn-sm ghost js-gen-bank-expl" data-qid="${esc(q.id)}">${icon('sparkles', 14)}<span>${q.explanation ? 'Perbarui AI' : 'Generate Pembahasan AI'}</span></button>`
+                : ''
+            }
+            <button type="button" class="btn-sm ghost del js-del-q" data-qid="${esc(q.id)}">${icon('trash', 14)}<span>Hapus</span></button>
+          </div>
         </div>
-        <div class="row" style="gap:6px">
-          ${
-            meta.aiConfigured
-              ? `<button type="button" class="btn-sm ghost js-gen-bank-expl" data-qid="${esc(q.id)}">${icon('sparkles', 14)}<span>${q.explanation ? 'Perbarui AI' : 'Generate Pembahasan AI'}</span></button>`
-              : ''
-          }
-          <button type="button" class="btn-sm ghost del js-del-q" data-qid="${esc(q.id)}">${icon('trash', 14)}<span>Hapus</span></button>
+        <p class="q" style="font-size:14.5px;margin:8px 0">${esc(q.question)}</p>
+        <div class="row" style="gap:6px;margin-bottom:6px">${optsSummary}</div>
+        <div class="m" style="font-size:12.5px">
+          <b>Kunci: ${esc(q.correctAnswer)}</b> · ${esc(q.options?.[q.correctAnswer] || '')}
+          ${q.explanation ? `<div style="margin-top:4px">Pembahasan: ${esc(q.explanation.slice(0, 220))}${q.explanation.length > 220 ? '...' : ''}</div>` : ''}
         </div>
-      </div>
-      <p class="q" style="font-size:14.5px;margin:8px 0">${esc(q.question)}</p>
-      <div class="m" style="font-size:12.5px">
-        <b>Kunci: ${esc(q.correctAnswer)}</b> · ${esc(q.options?.[q.correctAnswer] || '')}
-        ${q.explanation ? `<div style="margin-top:4px">Pembahasan: ${esc(q.explanation.slice(0, 180))}${q.explanation.length > 180 ? '...' : ''}</div>` : ''}
-      </div>
-    </div>`;
+      </div>`;
+    };
 
     const groupedBankHtml = SKD_ORDER.map((cat) => {
       const entries = pageEntries.filter((e) => e.cat === cat);
@@ -1735,6 +1816,97 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
           }
         };
       });
+
+      root.querySelectorAll('.js-edit-q').forEach((btn) => {
+        btn.onclick = () => {
+          const target = st.bankList.find((item) => String(item.id) === String(btn.dataset.qid));
+          if (!target) return;
+          st.editingId = String(target.id);
+          st.editDraft = {
+            ...target,
+            options: { ...(target.options || {}) },
+            optionScores: target.optionScores ? { ...target.optionScores } : null,
+          };
+          render();
+        };
+      });
+
+      const cancelEditBtn = root.querySelector('#bkCancelEditBtn');
+      if (cancelEditBtn) {
+        cancelEditBtn.onclick = () => {
+          st.editingId = null;
+          st.editDraft = null;
+          render();
+        };
+      }
+
+      const edCat = root.querySelector('#edCat');
+      if (edCat && st.editDraft) {
+        edCat.onchange = (e) => {
+          st.editDraft.question = root.querySelector('#edQ')?.value ?? st.editDraft.question;
+          for (const k of OPTION_KEYS) {
+            st.editDraft.options[k] = root.querySelector(`#edOpt${k}`)?.value ?? st.editDraft.options[k];
+          }
+          st.editDraft.correctAnswer = root.querySelector('#edAns')?.value || st.editDraft.correctAnswer;
+          st.editDraft.explanation = root.querySelector('#edExpl')?.value ?? st.editDraft.explanation;
+          st.editDraft.keyTip = root.querySelector('#edTip')?.value ?? st.editDraft.keyTip;
+          st.editDraft.commonTrap = root.querySelector('#edTrap')?.value ?? st.editDraft.commonTrap;
+          st.editDraft.category = e.target.value;
+          st.editDraft.subCategory = meta.categories?.[st.editDraft.category]?.subCategories?.[0] || '';
+          if (st.editDraft.category === 'TKP' && !st.editDraft.optionScores) {
+            st.editDraft.optionScores = { A: 5, B: 4, C: 3, D: 2, E: 1 };
+          }
+          render();
+        };
+      }
+
+      const saveEditBtn = root.querySelector('#bkSaveEditBtn');
+      if (saveEditBtn && st.editDraft) {
+        saveEditBtn.onclick = async () => {
+          const errEl = root.querySelector('#edErr');
+          const question = root.querySelector('#edQ')?.value.trim();
+          if (!question) {
+            if (errEl) errEl.innerHTML = '<span class="del">Pertanyaan tidak boleh kosong.</span>';
+            return;
+          }
+          const cat = root.querySelector('#edCat')?.value || st.editDraft.category;
+          const options = {};
+          const optionScores = cat === 'TKP' ? {} : null;
+          for (const k of OPTION_KEYS) {
+            options[k] = root.querySelector(`#edOpt${k}`)?.value.trim() || '';
+            if (cat === 'TKP') {
+              optionScores[k] = Number(root.querySelector(`#edScore${k}`)?.value || 1);
+            }
+          }
+          const patch = {
+            category: cat,
+            subCategory: root.querySelector('#edSub')?.value || st.editDraft.subCategory,
+            question,
+            options,
+            correctAnswer: root.querySelector('#edAns')?.value || st.editDraft.correctAnswer,
+            optionScores,
+            explanation: root.querySelector('#edExpl')?.value.trim() || '',
+            keyTip: root.querySelector('#edTip')?.value.trim() || '',
+            commonTrap: root.querySelector('#edTrap')?.value.trim() || '',
+          };
+
+          setButtonLoading(saveEditBtn, true, 'Menyimpan...');
+          try {
+            await api.updateQuestion(saveEditBtn.dataset.qid, patch);
+            st.editingId = null;
+            st.editDraft = null;
+            st.bankStatus = '<span class="ok">Perubahan soal &amp; kunci jawaban berhasil disimpan.</span>';
+            await onRefreshMeta();
+            await refreshBank();
+          } catch (err) {
+            if (!(await handleAdminUnauthorized(err)) && errEl) {
+              errEl.innerHTML = `<span class="del">${esc(err.message)}</span>`;
+            }
+          } finally {
+            setButtonLoading(saveEditBtn, false);
+          }
+        };
+      }
 
       root.querySelectorAll('.js-del-q').forEach((btn) => {
         btn.onclick = async () => {

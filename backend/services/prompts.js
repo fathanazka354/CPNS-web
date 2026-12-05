@@ -28,7 +28,7 @@ function buildGenerateCpnsQuestionsPrompt({
       : `ATURAN KHUSUS ${category}:
 - Gunakan standar soal HOTS SKD CPNS BKN terbaru (analitis, berbasis studi kasus/penerapan untuk TWK, atau penalaran logis/numerik akurat untuk TIU).
 - Pastikan hanya ada 1 jawaban paling tepat ("correctAnswer": "A"|"B"|"C"|"D"|"E") dan 4 pengecoh yang logis.
-- Verifikasi perhitungan matematika/silogisme 100% akurat sebelum menulis JSON!`;
+- Verifikasi perhitungan matematika/silogisme 100% akurat dan PASTIKAN huruf "correctAnswer" menunjuk ke opsi yang benar-benar berisi nilai hasil hitungan/analisis (misal jika hasil = 25 dan C = "25", maka "correctAnswer" wajib "C", jangan tertukar huruf)!`;
 
   return `Kamu adalah penyusun soal & tutor ahli SKD CPNS BKN / KemenPAN-RB Indonesia.
 Buat tepat ${count} soal latihan ${category} (${cfg.name}) tingkat kesulitan ${difficulty}.
@@ -91,6 +91,7 @@ Jawaban Peserta: ${userAnswer || '(belum memilih)'}
 Balas HANYA dengan JSON valid tanpa markdown:
 {
   "correctAnswer": "A",
+  "verifiedOptionText": "salin persis teks dari pilihan yang benar sesuai correctAnswer",
   "explanation": "pembahasan detail langkah demi langkah dalam Bahasa Indonesia yang jelas",
   "optionAnalysis": [
     {"option": "A", "status": "Benar/Skor 5/Salah", "reason": "alasan singkat mengapa tepat atau kurang tepat"}
@@ -133,8 +134,8 @@ ATURAN PENTING:
    - TWK: Nasionalisme, Integritas, Bela Negara, Pilar Negara, Bahasa Negara
    - TIU: Analogi Verbal, Silogisme, Penalaran Analitis, Deret Angka, Berhitung & Aljabar, Perbandingan Kuantitatif, Soal Cerita, Figural & Pola
    - TKP: Pelayanan Publik, Jejaring Kerja, Sosial Budaya, Teknologi Informasi & Komunikasi, Profesionalisme, Anti Radikalisme
-3. Untuk TWK & TIU: verifikasi perhitungan/logika/pasal 100% akurat, set "correctAnswer" ("A"-"E"), dan set "optionScores": null.
-4. Untuk TKP: isi "optionScores" dengan bobot unik 1 sampai 5 untuk masing-masing A..E sesuai nilai ASN BerAKHLAK, dan set "correctAnswer" ke huruf dengan skor 5.
+3. Untuk TWK & TIU: verifikasi perhitungan/logika/pasal 100% akurat. Sebelum menetapkan huruf "correctAnswer" ("A"-"E"), COCOKKAN hasil akhir hitungan/kesimpulan dengan teks tiap opsi A..E (misal jika hasil = 25 dan opsi C = "25", maka "correctAnswer" WAJIB "C", jangan tertukar dengan huruf lain!), salin teks opsi tersebut ke "verifiedOptionText", dan set "optionScores": null.
+4. Untuk TKP: isi "optionScores" dengan bobot unik 1 sampai 5 untuk masing-masing A..E sesuai nilai ASN BerAKHLAK, set "correctAnswer" ke huruf dengan skor 5, dan salin teks opsi skor 5 ke "verifiedOptionText".
 5. Tulis "explanation" secara runtut, jelas, dan tuntas (sertakan langkah hitung/logika/pasal dan alasan mengapa opsi lain kurang tepat/salah), serta isi "keyTip" dan "commonTrap".
 
 Daftar soal:
@@ -149,6 +150,7 @@ Balas HANYA dengan JSON valid tanpa markdown:
       "subCategory": "Pilar Negara",
       "options": null,
       "correctAnswer": "A",
+      "verifiedOptionText": "teks opsi yang paling tepat",
       "optionScores": null,
       "explanation": "pembahasan lengkap berdasarkan pengetahuan",
       "keyTip": "trik cepat / kata kunci",
@@ -194,7 +196,7 @@ ${textPayload}
 ATURAN PENTING:
 1. Pertahankan teks soal dan opsi A, B, C, D, E secara akurat jika sudah ada di dokumen (termasuk angka, pecahan, simbol, pernyataan silogisme). Jika user hanya mengunggah teks soal tanpa opsi A-E, buatkan 5 opsi A-E berstandar CAT CPNS yang logis agar soal siap dikerjakan. Jika ada soal figural yang bergambar di PDF dan tidak bisa direkonstruksi hanya teks, deskripsikan bentuk/pola gambarnya secara jelas di teks soal atau lewati jika tidak terbaca sama sekali sambil memberi catatan di "notes".
 2. Untuk TKP, jika dokumen mencantumkan bobot 1-5 tiap opsi (misal A=5, B=3...), masukkan ke "optionScores". Jika tidak tercantum, tentukan bobot unik 1-5 secara logis berdasarkan standar ASN BerAKHLAK.
-3. Untuk TWK dan TIU, set "optionScores": null dan pastikan "correctAnswer" adalah satu huruf ("A"|"B"|"C"|"D"|"E").
+3. Untuk TWK dan TIU, set "optionScores": null dan pastikan "correctAnswer" adalah satu huruf ("A"|"B"|"C"|"D"|"E") yang cocok persis dengan nilai hasil hitungan/kesimpulan di pembahasan (misal jika hasil = 25 dan opsi C = "25", pastikan "correctAnswer" = "C", jangan tertukar huruf opsi).
 4. Isi "totalEstimatedQuestions" dengan perkiraan jumlah total seluruh soal di seluruh dokumen (misalnya nomor soal terakhir yang terlihat seperti 100 atau 110).
 5. Pilih "subCategory" yang paling sesuai dari daftar resmi:
    - TWK: Nasionalisme, Integritas, Bela Negara, Pilar Negara, Bahasa Negara
@@ -269,7 +271,7 @@ ATURAN PENTING:
 1. Baca seluruh teks soal, angka, pecahan, tabel, pola deret, atau gambar figural pada screenshot/foto secara teliti. Jika soal TIU Figural memiliki gambar/diagram pada foto, deskripsikan bentuk/unsur/pola gambar tersebut secara sangat jelas pada teks "question" sehingga tetap bisa dikerjakan peserta.
 2. Ekstrak seluruh opsi A, B, C, D, E secara lengkap jika tersedia pada gambar. Jika gambar hanya memuat pertanyaan tanpa pilihan A-E, buatkan 5 opsi A-E standar CAT CPNS yang logis agar soal tetap bisa dikerjakan.
 3. Untuk TKP, isi "optionScores" dengan bobot unik 1 sampai 5 untuk masing-masing A..E (atau tentukan secara logis sesuai standar ASN BerAKHLAK jika tidak tercantum di gambar) dan set "correctAnswer" ke huruf skor 5.
-4. Untuk TWK dan TIU, set "optionScores": null dan pastikan "correctAnswer" adalah satu huruf ("A"|"B"|"C"|"D"|"E").
+4. Untuk TWK dan TIU, set "optionScores": null dan pastikan "correctAnswer" adalah satu huruf ("A"|"B"|"C"|"D"|"E") yang cocok persis dengan nilai hasil hitungan/kesimpulan di pembahasan (jangan sampai huruf opsi tertukar dengan nilai jawaban).
 5. Pilih "subCategory" dari daftar resmi:
    - TWK: Nasionalisme, Integritas, Bela Negara, Pilar Negara, Bahasa Negara
    - TIU: Analogi Verbal, Silogisme, Penalaran Analitis, Deret Angka, Berhitung & Aljabar, Perbandingan Kuantitatif, Soal Cerita, Figural & Pola

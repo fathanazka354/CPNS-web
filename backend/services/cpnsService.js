@@ -32,6 +32,49 @@ function shuffle(arr) {
   return copy;
 }
 
+function normalizeStemForDedupe(q) {
+  return String(q?.question || '')
+    .replace(/^(?:soal\s*)?\d{1,3}\s*[.)]\s+/i, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function dedupeQuestions(list, usedStems = new Set()) {
+  const out = [];
+  for (const q of list || []) {
+    const stem = normalizeStemForDedupe(q);
+    if (!stem || usedStems.has(stem)) continue;
+    usedStems.add(stem);
+    out.push(q);
+  }
+  return out;
+}
+
+function reconcileCorrectAnswer(options, rawAnswer, verifiedOptionText) {
+  const ans = String(rawAnswer || '').trim().toUpperCase();
+  const cleanText = (s) =>
+    String(s || '')
+      .replace(/^[A-E]\s*[.)]\s*/i, '')
+      .toLowerCase()
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const target = cleanText(verifiedOptionText);
+  if (!target || !options) return OPTION_KEYS.includes(ans) ? ans : 'A';
+
+  if (OPTION_KEYS.includes(ans) && cleanText(options[ans]) === target) {
+    return ans;
+  }
+
+  const exactMatches = OPTION_KEYS.filter((k) => cleanText(options[k]) && cleanText(options[k]) === target);
+  if (exactMatches.length === 1) {
+    return exactMatches[0];
+  }
+
+  return OPTION_KEYS.includes(ans) ? ans : 'A';
+}
+
 async function generateAiQuestions({
   category = 'TWK',
   subCategory = '',
@@ -116,14 +159,15 @@ async function buildPracticeSession({
     throw createApiError(404, `Belum ada soal ${cat} di Bank Lokal untuk filter ini. Anda bisa Import PDF atau pilih sumber AI Generate.`);
   }
 
+  const uniquePool = dedupeQuestions(pool);
   const picked = isAllCount && sourceName && sourceName !== 'all'
-    ? pool.slice(0, safeCount)
-    : shuffle(pool).slice(0, safeCount);
+    ? uniquePool.slice(0, safeCount)
+    : shuffle(uniquePool).slice(0, safeCount);
   return {
     source: 'local',
     category: cat,
     subCategory,
-    totalAvailable: pool.length,
+    totalAvailable: uniquePool.length,
     questions: picked,
   };
 }
@@ -149,19 +193,22 @@ async function buildMockSession({
 
   const selected = [];
   const shortages = [];
+  const usedStems = new Set();
 
   for (const cat of CATEGORIES) {
     const needed = Math.max(0, Number(counts[cat]) || 0);
     if (!needed) continue;
 
-    let catPool = shuffle(bank.filter((q) => q.category === cat));
+    const catPool = dedupeQuestions(shuffle(bank.filter((q) => q.category === cat)), new Set(usedStems));
     let taken = catPool.slice(0, needed);
+    taken.forEach((q) => usedStems.add(normalizeStemForDedupe(q)));
 
     if (taken.length < needed && fillWithAi && isAiConfigured()) {
       const missing = Math.min(15, needed - taken.length);
       try {
         const aiRes = await generateAiQuestions({ category: cat, count: missing });
-        taken = [...taken, ...aiRes.questions].slice(0, needed);
+        const freshAi = dedupeQuestions(aiRes.questions, usedStems);
+        taken = [...taken, ...freshAi].slice(0, needed);
       } catch (err) {
         shortages.push(`${cat}: gagal melengkapi dengan AI (${err.message})`);
       }
@@ -218,9 +265,9 @@ async function explainQuestion({ questionObj, questionId, userAnswer = '' }) {
       keyTip: aiOut.keyTip || target.keyTip,
       commonTrap: aiOut.commonTrap || target.commonTrap,
     };
-    const nextAns = String(aiOut.correctAnswer || '').trim().toUpperCase();
-    if (OPTION_KEYS.includes(nextAns) && target.category !== 'TKP') {
-      patch.correctAnswer = nextAns;
+    const reconciledAns = reconcileCorrectAnswer(target.options, aiOut.correctAnswer || target.correctAnswer, aiOut.verifiedOptionText);
+    if (OPTION_KEYS.includes(reconciledAns) && target.category !== 'TKP') {
+      patch.correctAnswer = reconciledAns;
     }
     updateQuestionById(questionId, patch);
   }
@@ -310,13 +357,18 @@ async function generateExplanationsForQuestions({
     if (!r) return orig;
 
     const nextOptions = countValidOptions(orig.options) >= 2 || !r.options ? orig.options : r.options;
+    const nextCategory = r.category || orig.category;
+    const reconciledAnswer =
+      nextCategory === 'TKP'
+        ? r.correctAnswer || orig.correctAnswer
+        : reconcileCorrectAnswer(nextOptions, r.correctAnswer || orig.correctAnswer, r.verifiedOptionText);
     const normalized = normalizeQuestion(
       {
         ...orig,
-        category: r.category || orig.category,
+        category: nextCategory,
         subCategory: r.subCategory || orig.subCategory,
         options: nextOptions,
-        correctAnswer: r.correctAnswer || orig.correctAnswer,
+        correctAnswer: reconciledAnswer,
         optionScores: r.optionScores !== undefined ? r.optionScores : orig.optionScores,
         explanation: r.explanation || orig.explanation,
         keyTip: r.keyTip || orig.keyTip,
@@ -361,7 +413,7 @@ async function generateBankExplanations({ questionIds = [], source = 'all', over
   const res = await generateExplanationsForQuestions({
     questions: targets,
     overwriteExisting,
-    hasAnswerKey: overwriteExisting ? null : false,
+    hasAnswerKey: false,
   });
 
   const patches = new Map();
@@ -561,4 +613,6 @@ module.exports = {
   evaluateAndSaveSession,
   generateMaterialGuide,
   getMaterialsPayload,
+  dedupeQuestions,
+  reconcileCorrectAnswer,
 };
