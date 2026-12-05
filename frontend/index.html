@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>CPNS SKD Assessment Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+  <main>
+    <header class="topbar no-print">
+      <div>
+        <h1 class="brand-title">CPNS SKD Assessment Studio</h1>
+        <div class="brand-sub">Simulasi CAT, Latihan TWK · TIU · TKP, Materi &amp; Import PDF</div>
+      </div>
+      <div class="resp-tabs">
+        <button type="button" class="mob-menu-trigger" aria-expanded="false">
+          <span class="mob-menu-left"><span data-lucide-icon="menu" data-lucide-size="16"></span><span>Menu: <b class="mob-menu-label">Simulasi &amp; Latihan</b></span></span>
+          <span data-lucide-icon="chevron-down" data-lucide-size="15"></span>
+        </button>
+        <nav class="nav-tabs" aria-label="Navigasi utama">
+          <button id="tSim" class="on" type="button">Simulasi &amp; Latihan</button>
+          <button id="tMat" type="button">Materi Kategori</button>
+          <button id="tBank" type="button">Buat &amp; Kelola Soal</button>
+          <button id="tHist" type="button">Riwayat</button>
+        </nav>
+      </div>
+    </header>
+
+    <!-- SIMULASI & LATIHAN SECTION -->
+    <section id="simSection">
+      <div class="mode-bar no-print">
+        <div class="resp-tabs">
+          <button type="button" class="mob-menu-trigger" aria-expanded="false">
+            <span class="mob-menu-left"><span data-lucide-icon="menu" data-lucide-size="16"></span><span>Mode: <b class="mob-menu-label">Simulasi CAT (Mock)</b></span></span>
+            <span data-lucide-icon="chevron-down" data-lucide-size="15"></span>
+          </button>
+          <div class="nav-tabs" role="tablist" aria-label="Mode Latihan CPNS">
+            <button id="modeMock" class="on" type="button">Simulasi CAT (Mock)</button>
+            <button id="modePractice" type="button">Latihan Soal &amp; Pembahasan</button>
+          </div>
+        </div>
+        <span class="m" id="modeHint">Uji ketahanan waktu &amp; ambang batas <b>TWK 65 · TIU 80 · TKP 166</b>.</span>
+      </div>
+      <div id="mockContainer"></div>
+      <div id="practiceContainer" hidden></div>
+    </section>
+
+    <!-- MATERI KATEGORI SECTION -->
+    <section id="matSection" hidden>
+      <div id="matContainer"></div>
+    </section>
+
+    <!-- IMPORT PDF & BANK SOAL SECTION -->
+    <section id="bankSection" hidden>
+      <div id="bankContainer"></div>
+    </section>
+
+    <!-- RIWAYAT SECTION -->
+    <section id="histSection" hidden>
+      <div id="histList"></div>
+      <div id="histDetail" hidden></div>
+    </section>
+  </main>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

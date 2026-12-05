@@ -1,0 +1,306 @@
+const { SKD_CATEGORIES } = require('../constants/cpns');
+
+function buildGenerateCpnsQuestionsPrompt({
+  category = 'TWK',
+  subCategory = '',
+  count = 5,
+  difficulty = 'Sedang-HOTS',
+  topicFocus = '',
+  avoidQuestions = [],
+}) {
+  const cfg = SKD_CATEGORIES[category] || SKD_CATEGORIES.TWK;
+  const subList = cfg.subCategories.join(', ');
+  const subNote = subCategory && subCategory !== 'random'
+    ? `Fokus khusus pada sub-materi: "${subCategory}".`
+    : `Sebarkan secara merata di antara sub-materi resmi: ${subList}.`;
+  const focusNote = topicFocus ? `Penekanan topik/konteks tambahan: "${topicFocus}".` : '';
+  const avoidBlock = avoidQuestions.length
+    ? `\nJangan ulangi soal-soal berikut:\n- ${avoidQuestions.slice(0, 8).join('\n- ')}`
+    : '';
+
+  const tkpRule =
+    category === 'TKP'
+      ? `ATURAN KHUSUS TKP:
+- Buat skenario kasus kerja ASN / pelayanan publik / sosial budaya / TIK / profesionalisme / anti-radikalisme yang realistis dan bernuansa (tidak terlalu klise).
+- Kelima opsi (A, B, C, D, E) semuanya harus terlihat masuk akal dan positif/konstruktif, tetapi memiliki tingkat efektivitas, inisiatif, empati, dan kepatuhan regulasi yang bertingkat dari 1 sampai 5.
+- Wajib isi "optionScores" berisi skor unik 1, 2, 3, 4, 5 untuk masing-masing A, B, C, D, E (misal {"A":3,"B":5,"C":2,"D":4,"E":1}), dan "correctAnswer" adalah huruf dengan skor 5.
+- Di "explanation", jelaskan urutan skor 5 -> 1 beserta alasan indikator ASN BerAKHLAK mengapa opsi skor 5 paling unggul dibanding opsi skor 4.`
+      : `ATURAN KHUSUS ${category}:
+- Gunakan standar soal HOTS SKD CPNS BKN terbaru (analitis, berbasis studi kasus/penerapan untuk TWK, atau penalaran logis/numerik akurat untuk TIU).
+- Pastikan hanya ada 1 jawaban paling tepat ("correctAnswer": "A"|"B"|"C"|"D"|"E") dan 4 pengecoh yang logis.
+- Verifikasi perhitungan matematika/silogisme 100% akurat sebelum menulis JSON!`;
+
+  return `Kamu adalah penyusun soal & tutor ahli SKD CPNS BKN / KemenPAN-RB Indonesia.
+Buat tepat ${count} soal latihan ${category} (${cfg.name}) tingkat kesulitan ${difficulty}.
+${subNote}
+${focusNote}
+${tkpRule}${avoidBlock}
+
+Format output WAJIB JSON valid tanpa markdown dengan struktur:
+{
+  "questions": [
+    {
+      "category": "${category}",
+      "subCategory": "pilih dari: ${subList}",
+      "difficulty": "${difficulty}",
+      "question": "teks soal lengkap dan jelas",
+      "options": {
+        "A": "pilihan A",
+        "B": "pilihan B",
+        "C": "pilihan C",
+        "D": "pilihan D",
+        "E": "pilihan E"
+      },
+      "correctAnswer": "A",
+      "optionScores": ${category === 'TKP' ? '{"A":5,"B":4,"C":3,"D":2,"E":1}' : 'null'},
+      "explanation": "pembahasan lengkap, runtut, disertai dasar hukum/rumus/alasan tiap opsi",
+      "keyTip": "trik cepat / kata kunci untuk menjawab soal tipe ini dalam < 50 detik",
+      "commonTrap": "jebakan umum yang sering membuat peserta salah memilih"
+    }
+  ]
+}`;
+}
+
+function buildExplainQuestionPrompt({ questionObj, userAnswer = '' }) {
+  const optsText = Object.entries(questionObj.options || {})
+    .map(([k, v]) => `${k}. ${v}`)
+    .join('\n');
+
+  const hasSavedExplanation = Boolean(String(questionObj.explanation || '').trim());
+  const tkpExtra =
+    questionObj.category === 'TKP'
+      ? hasSavedExplanation
+        ? `Bobot Skor TKP: ${JSON.stringify(questionObj.optionScores || {})}. Jelaskan mengapa opsi skor 5 paling tepat dibanding opsi skor 4 dan 3 berdasarkan nilai dasar ASN BerAKHLAK.`
+        : `Tentukan bobot skor TKP (5 paling ideal hingga 1 paling kurang tepat) berdasarkan nilai dasar ASN BerAKHLAK (catatan bobot saat ini: ${JSON.stringify(questionObj.optionScores || {})}, koreksi jika perlu) dan jelaskan alasan perbandingannya.`
+      : hasSavedExplanation
+        ? `Kunci Jawaban: ${questionObj.correctAnswer}. Jelaskan langkah sistematis menemukan jawaban benar serta alasan mengapa opsi lain salah.`
+        : `Catatan Kunci: ${questionObj.correctAnswer || 'belum terverifikasi'}. Hitung/analisis ulang soal secara mandiri berdasarkan pengetahuanmu untuk memastikan jawaban paling benar, lalu jelaskan langkah sistematis menemukan jawaban benar serta alasan mengapa opsi lain salah.`;
+
+  return `Kamu adalah Tutor Ahli SKD CPNS Indonesia. Berikan pembahasan mendalam, mudah dipahami, dan terstruktur untuk soal berikut.
+
+Kategori: ${questionObj.category} · Sub-materi: ${questionObj.subCategory || '-'}
+Soal:
+"""${questionObj.question}"""
+
+Pilihan:
+${optsText}
+
+${tkpExtra}
+Jawaban Peserta: ${userAnswer || '(belum memilih)'}
+
+Balas HANYA dengan JSON valid tanpa markdown:
+{
+  "correctAnswer": "A",
+  "explanation": "pembahasan detail langkah demi langkah dalam Bahasa Indonesia yang jelas",
+  "optionAnalysis": [
+    {"option": "A", "status": "Benar/Skor 5/Salah", "reason": "alasan singkat mengapa tepat atau kurang tepat"}
+  ],
+  "keyTip": "trik cepat / rumus / dasar pasal yang wajib diingat",
+  "commonTrap": "jebakan yang harus dihindari peserta",
+  "relatedConcept": "konsep materi terkait yang perlu dipelajari kembali"
+}`;
+}
+
+function buildSolveAndExplainBatchPrompt({ questions = [] }) {
+  const itemsText = questions
+    .map((q) => {
+      const optsLines = ['A', 'B', 'C', 'D', 'E']
+        .map((k) => `${k}. ${q.options?.[k] || '(kosong)'}`)
+        .join('\n');
+      const hasOpts = ['A', 'B', 'C', 'D', 'E'].filter((k) => {
+        const val = String(q.options?.[k] || '').trim();
+        return val && val !== '-';
+      }).length >= 2;
+
+      return `--- ITEM index=${q.index} ---
+Kategori saat ini: ${q.category || 'auto'}
+Sub-materi saat ini: ${q.subCategory || 'auto'}
+Status opsi: ${hasOpts ? 'Opsi A-E sudah tersedia (PERTAHANKAN teks opsi apa adanya, jangan ubah)' : 'Opsi belum lengkap/kosong (BUATKAN 5 opsi A-E standar CAT SKD CPNS yang logis)'}
+Status kunci saat ini: ${q.hasAnswerKey ? `Ada kunci sementara "${q.correctAnswer}" (verifikasi kebenarannya)` : 'BELUM ADA KUNCI JAWABAN — selesaikan soal secara mandiri berdasarkan pengetahuanmu'}
+Soal:
+"""${q.question}"""
+Pilihan:
+${optsLines}`;
+    })
+    .join('\n\n');
+
+  return `Kamu adalah Tutor & Penyusun Soal Ahli SKD CPNS BKN / KemenPAN-RB Indonesia.
+User mengunggah soal (bisa tanpa kunci jawaban atau tanpa pembahasan). Tugasmu menyelesaikan setiap soal secara akurat berdasarkan pengetahuanmu tentang materi SKD CPNS (TWK, TIU, TKP), regulasi/UUD 1945/Pancasila/ASN BerAKHLAK, serta penalaran verbal/numerik/analitis, lalu menghasilkan pembahasan yang lengkap dan mudah dipahami.
+
+ATURAN PENTING:
+1. Jika Status opsi menyatakan opsi sudah tersedia, set "options": null (jangan mengubah opsi asli). Jika opsi belum lengkap/kosong, isi "options": {"A":"...","B":"...","C":"...","D":"...","E":"..."} yang realistis berstandar CAT CPNS.
+2. Tentukan "category" ("TWK" | "TIU" | "TKP") dan "subCategory" yang paling tepat dari daftar resmi:
+   - TWK: Nasionalisme, Integritas, Bela Negara, Pilar Negara, Bahasa Negara
+   - TIU: Analogi Verbal, Silogisme, Penalaran Analitis, Deret Angka, Berhitung & Aljabar, Perbandingan Kuantitatif, Soal Cerita, Figural & Pola
+   - TKP: Pelayanan Publik, Jejaring Kerja, Sosial Budaya, Teknologi Informasi & Komunikasi, Profesionalisme, Anti Radikalisme
+3. Untuk TWK & TIU: verifikasi perhitungan/logika/pasal 100% akurat, set "correctAnswer" ("A"-"E"), dan set "optionScores": null.
+4. Untuk TKP: isi "optionScores" dengan bobot unik 1 sampai 5 untuk masing-masing A..E sesuai nilai ASN BerAKHLAK, dan set "correctAnswer" ke huruf dengan skor 5.
+5. Tulis "explanation" secara runtut, jelas, dan tuntas (sertakan langkah hitung/logika/pasal dan alasan mengapa opsi lain kurang tepat/salah), serta isi "keyTip" dan "commonTrap".
+
+Daftar soal:
+${itemsText}
+
+Balas HANYA dengan JSON valid tanpa markdown:
+{
+  "results": [
+    {
+      "index": 0,
+      "category": "TWK",
+      "subCategory": "Pilar Negara",
+      "options": null,
+      "correctAnswer": "A",
+      "optionScores": null,
+      "explanation": "pembahasan lengkap berdasarkan pengetahuan",
+      "keyTip": "trik cepat / kata kunci",
+      "commonTrap": "jebakan umum"
+    }
+  ]
+}`;
+}
+
+function buildPdfExtractPrompt({
+  categoryHint = 'auto',
+  questionRange = '1-20',
+  sourceLabel = 'Import PDF',
+  generateExplanation = true,
+  rawText = '',
+}) {
+  const catInstruction =
+    categoryHint && categoryHint !== 'auto'
+      ? `Semua soal di bagian ini dikategorikan sebagai "${categoryHint}" (kecuali sangat jelas terlihat kategori lain).`
+      : 'Deteksi kategori setiap soal secara otomatis: "TWK" (kebangsaan, Pancasila, UUD 1945, bela negara, bahasa Indonesia), "TIU" (verbal, analogi, silogisme, analitis, deret, numerik, soal cerita, figural), atau "TKP" (sikap kerja, pelayanan publik, jejaring kerja, sosial budaya, TIK, profesionalisme, anti-radikalisme).';
+
+  const rangeInstruction =
+    questionRange && questionRange.toLowerCase() !== 'all'
+      ? `Jika soal pada dokumen memiliki nomor urut (misal 1..110), fokus EKSTRAK soal pada rentang nomor: ${questionRange} agar output lengkap dan tidak terpotong. Namun jika soal tidak bernomor atau hanya berisi beberapa soal lepas, ekstrak semua soal yang ada.`
+      : 'Ekstrak semua soal yang terbaca (maksimal 25 soal per batch; jika lebih dari 25, prioritaskan 25 soal pertama dan sebutkan di "notes" agar user lanjut batch berikutnya).';
+
+  const explInstruction = generateExplanation
+    ? 'Jika dokumen sudah memuat pembahasan, rangkum secara jelas. Jika dokumen HANYA berisi soal tanpa kunci/pembahasan, SELESAIKAN soal secara akurat berdasarkan pengetahuanmu (tentukan jawaban paling tepat atau bobot TKP 1-5), lalu wajib tulis "explanation", "keyTip", dan "commonTrap" yang lengkap!'
+    : 'Ekstrak pembahasan apa adanya hanya jika tertulis di dokumen; jika dokumen tidak mencantumkan pembahasan, isi "explanation": "", "keyTip": "", "commonTrap": "" (kosongkan agar ekstraksi cepat dan tidak terpotong).';
+
+  const textPayload = rawText
+    ? `\nBerikut teks hasil ekstrak dari dokumen:\n"""${rawText.slice(0, 120000)}"""`
+    : '\nBaca dokumen PDF terlampir halaman demi halaman dengan cermat.';
+
+  return `Kamu adalah parser dokumen soal CPNS SKD profesional. Tugasmu membaca dokumen soal (PDF atau teks) dan mengekstrak soal ke format JSON terstruktur.
+
+Sumber paket: "${sourceLabel}"
+${catInstruction}
+${rangeInstruction}
+${explInstruction}
+${textPayload}
+
+ATURAN PENTING:
+1. Pertahankan teks soal dan opsi A, B, C, D, E secara akurat jika sudah ada di dokumen (termasuk angka, pecahan, simbol, pernyataan silogisme). Jika user hanya mengunggah teks soal tanpa opsi A-E, buatkan 5 opsi A-E berstandar CAT CPNS yang logis agar soal siap dikerjakan. Jika ada soal figural yang bergambar di PDF dan tidak bisa direkonstruksi hanya teks, deskripsikan bentuk/pola gambarnya secara jelas di teks soal atau lewati jika tidak terbaca sama sekali sambil memberi catatan di "notes".
+2. Untuk TKP, jika dokumen mencantumkan bobot 1-5 tiap opsi (misal A=5, B=3...), masukkan ke "optionScores". Jika tidak tercantum, tentukan bobot unik 1-5 secara logis berdasarkan standar ASN BerAKHLAK.
+3. Untuk TWK dan TIU, set "optionScores": null dan pastikan "correctAnswer" adalah satu huruf ("A"|"B"|"C"|"D"|"E").
+4. Isi "totalEstimatedQuestions" dengan perkiraan jumlah total seluruh soal di seluruh dokumen (misalnya nomor soal terakhir yang terlihat seperti 100 atau 110).
+5. Pilih "subCategory" yang paling sesuai dari daftar resmi:
+   - TWK: Nasionalisme, Integritas, Bela Negara, Pilar Negara, Bahasa Negara
+   - TIU: Analogi Verbal, Silogisme, Penalaran Analitis, Deret Angka, Berhitung & Aljabar, Perbandingan Kuantitatif, Soal Cerita, Figural & Pola
+   - TKP: Pelayanan Publik, Jejaring Kerja, Sosial Budaya, Teknologi Informasi & Komunikasi, Profesionalisme, Anti Radikalisme
+
+Balas HANYA dengan JSON valid tanpa markdown:
+{
+  "detectedTitle": "judul dokumen/tryout jika ada",
+  "totalEstimatedQuestions": 0,
+  "notes": "catatan singkat hasil pembacaan (misal rentang nomor yang diekstrak)",
+  "questions": [
+    {
+      "originalNumber": 1,
+      "category": "TWK",
+      "subCategory": "Pilar Negara",
+      "question": "teks soal",
+      "options": {"A": "", "B": "", "C": "", "D": "", "E": ""},
+      "correctAnswer": "A",
+      "optionScores": null,
+      "explanation": "pembahasan",
+      "keyTip": "trik singkat",
+      "commonTrap": "jebakan umum"
+    }
+  ]
+}`;
+}
+
+function buildMaterialStudyGuidePrompt({ category, subCategory }) {
+  return `Kamu adalah Mentor CPNS SKD BKN berpengalaman. Buat catatan belajar tambahan + 2 contoh soal cepat untuk materi:
+Kategori: ${category}
+Sub-materi: ${subCategory}
+
+Balas HANYA dengan JSON valid tanpa markdown:
+{
+  "ringkasanInti": "ringkasan padat dan aplikatif tentang cara menaklukkan sub-materi ini di CAT CPNS",
+  "poinWajibHafal": ["poin 1", "poin 2", "poin 3", "poin 4"],
+  "rumusAtauTrik": ["trik cepat 1", "trik cepat 2", "trik cepat 3"],
+  "contohSoal": [
+    {
+      "question": "contoh soal singkat",
+      "options": {"A": "", "B": "", "C": "", "D": "", "E": ""},
+      "correctAnswer": "A",
+      "explanation": "pembahasan ringkas"
+    }
+  ]
+}`;
+}
+
+function buildImageExtractPrompt({
+  categoryHint = 'auto',
+  sourceLabel = 'Import Gambar',
+  generateExplanation = true,
+  imageCount = 1,
+}) {
+  const catInstruction =
+    categoryHint && categoryHint !== 'auto'
+      ? `Semua soal pada gambar dikategorikan sebagai "${categoryHint}" (kecuali sangat jelas terlihat kategori lain).`
+      : 'Deteksi kategori setiap soal secara otomatis: "TWK", "TIU", atau "TKP".';
+
+  const explInstruction = generateExplanation
+    ? 'Jika gambar sudah memuat kunci/pembahasan, rangkum secara jelas. Jika gambar HANYA berisi soal tanpa kunci atau pembahasan, SELESAIKAN soal secara cermat berdasarkan pengetahuanmu (tentukan jawaban paling tepat atau bobot TKP 1-5), lalu wajib tulis "explanation", "keyTip", dan "commonTrap" yang lengkap!'
+    : 'Ekstrak pembahasan apa adanya jika terlihat pada gambar; jika tidak ada, tulis ringkasan singkat alasan jawaban benarnya.';
+
+  return `Kamu adalah pembaca & parser soal CPNS SKD profesional. Tugasmu membaca ${imageCount} gambar soal terlampir (screenshot, foto buku/modul, atau soal bergambar) dan mengekstraknya menjadi soal pilihan ganda JSON terstruktur.
+
+Sumber paket: "${sourceLabel}"
+${catInstruction}
+${explInstruction}
+
+ATURAN PENTING:
+1. Baca seluruh teks soal, angka, pecahan, tabel, pola deret, atau gambar figural pada screenshot/foto secara teliti. Jika soal TIU Figural memiliki gambar/diagram pada foto, deskripsikan bentuk/unsur/pola gambar tersebut secara sangat jelas pada teks "question" sehingga tetap bisa dikerjakan peserta.
+2. Ekstrak seluruh opsi A, B, C, D, E secara lengkap jika tersedia pada gambar. Jika gambar hanya memuat pertanyaan tanpa pilihan A-E, buatkan 5 opsi A-E standar CAT CPNS yang logis agar soal tetap bisa dikerjakan.
+3. Untuk TKP, isi "optionScores" dengan bobot unik 1 sampai 5 untuk masing-masing A..E (atau tentukan secara logis sesuai standar ASN BerAKHLAK jika tidak tercantum di gambar) dan set "correctAnswer" ke huruf skor 5.
+4. Untuk TWK dan TIU, set "optionScores": null dan pastikan "correctAnswer" adalah satu huruf ("A"|"B"|"C"|"D"|"E").
+5. Pilih "subCategory" dari daftar resmi:
+   - TWK: Nasionalisme, Integritas, Bela Negara, Pilar Negara, Bahasa Negara
+   - TIU: Analogi Verbal, Silogisme, Penalaran Analitis, Deret Angka, Berhitung & Aljabar, Perbandingan Kuantitatif, Soal Cerita, Figural & Pola
+   - TKP: Pelayanan Publik, Jejaring Kerja, Sosial Budaya, Teknologi Informasi & Komunikasi, Profesionalisme, Anti Radikalisme
+
+Balas HANYA dengan JSON valid tanpa markdown:
+{
+  "detectedTitle": "judul modul/paket jika terlihat pada gambar",
+  "notes": "catatan singkat hasil pembacaan gambar",
+  "questions": [
+    {
+      "originalNumber": 1,
+      "category": "TWK",
+      "subCategory": "Pilar Negara",
+      "question": "teks soal lengkap",
+      "options": {"A": "", "B": "", "C": "", "D": "", "E": ""},
+      "correctAnswer": "A",
+      "optionScores": null,
+      "explanation": "pembahasan",
+      "keyTip": "trik singkat",
+      "commonTrap": "jebakan umum"
+    }
+  ]
+}`;
+}
+
+module.exports = {
+  buildGenerateCpnsQuestionsPrompt,
+  buildExplainQuestionPrompt,
+  buildSolveAndExplainBatchPrompt,
+  buildPdfExtractPrompt,
+  buildImageExtractPrompt,
+  buildMaterialStudyGuidePrompt,
+};
