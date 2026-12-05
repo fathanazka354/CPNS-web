@@ -433,11 +433,16 @@ async function importFromPdf({
   const out = await runPrompt(promptText, {
     inlineParts,
     maxTokens: 16384,
-    timeoutMs: 90000,
+    timeoutMs: 120000,
   });
 
   const normalized = (Array.isArray(out?.questions) ? out.questions : [])
-    .map((q) => normalizeQuestion({ ...q, source: label }, label))
+    .map((q) => {
+      const norm = normalizeQuestion({ ...q, source: label }, label);
+      if (!norm) return null;
+      const num = Number(q?.originalNumber);
+      return Number.isFinite(num) && num > 0 ? { ...norm, originalNumber: num } : norm;
+    })
     .filter(Boolean);
 
   if (!normalized.length) {
@@ -496,11 +501,16 @@ async function importFromImages({
   const out = await runPrompt(promptText, {
     inlineParts,
     maxTokens: 16384,
-    timeoutMs: 90000,
+    timeoutMs: 120000,
   });
 
   const normalized = (Array.isArray(out?.questions) ? out.questions : [])
-    .map((q) => normalizeQuestion({ ...q, source: label }, label))
+    .map((q) => {
+      const norm = normalizeQuestion({ ...q, source: label }, label);
+      if (!norm) return null;
+      const num = Number(q?.originalNumber);
+      return Number.isFinite(num) && num > 0 ? { ...norm, originalNumber: num } : norm;
+    })
     .filter(Boolean);
 
   if (!normalized.length) {

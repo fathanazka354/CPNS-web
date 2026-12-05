@@ -27,6 +27,10 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
     sourceLabel: '',
     categoryHint: 'auto',
     questionRange: 'all',
+    rangeMode: 'all', // 'all' | 'custom'
+    rangeStart: 1,
+    rangeEnd: 100,
+    appendPreview: false,
     mode: 'auto',
     generateExplanation: true,
     importInfo: '',
@@ -475,6 +479,11 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
         <span class="m" id="impStatus"></span>
       </div>`;
     } else {
+      const nextStartNum = st.previewQuestions.reduce(
+        (maxN, q) => Math.max(maxN, Number(q.originalNumber) || 0),
+        st.previewQuestions.length
+      ) + 1;
+
       bodyHtml = `${
         st.inputType === 'pdf'
           ? `<div class="dropzone" id="pdfDropzone" style="margin-top:12px">
@@ -503,8 +512,11 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
           </select>
         </div>
         <div class="opt">
-          <label for="impRange">Rentang Nomor Soal ("all" = semua soal otomatis)</label>
-          <input id="impRange" type="text" value="${esc(st.questionRange)}" placeholder="Contoh: all, 1-100, atau 1-20">
+          <label for="impRangeMode">Rentang Nomor Soal</label>
+          <select id="impRangeMode">
+            <option value="all" ${st.rangeMode === 'all' ? 'selected' : ''}>Semua Soal Otomatis (1 – selesai)</option>
+            <option value="custom" ${st.rangeMode === 'custom' ? 'selected' : ''}>Custom Rentang (Dari Nomor – Sampai Nomor)</option>
+          </select>
         </div>
         <div class="opt">
           <label for="impMode">Metode Pembacaan</label>
@@ -514,15 +526,69 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
             <option value="local" ${st.mode === 'local' ? 'selected' : ''}>Parser Teks Lokal (Tanpa API / Offline)</option>
           </select>
         </div>
+        ${
+          st.rangeMode === 'custom'
+            ? `<div class="opt full">
+                <div class="form-grid" style="margin:0 0 8px">
+                  <div class="opt">
+                    <label for="impRangeStart">Dari Nomor</label>
+                    <input id="impRangeStart" type="number" min="1" max="500" value="${st.rangeStart}">
+                  </div>
+                  <div class="opt">
+                    <label for="impRangeEnd">Sampai Nomor</label>
+                    <input id="impRangeEnd" type="number" min="1" max="500" value="${st.rangeEnd}">
+                  </div>
+                </div>
+                <div class="row" style="gap:6px">
+                  <span class="m" style="font-size:12px">Pilih cepat:</span>
+                  ${[
+                    [1, 20],
+                    [21, 40],
+                    [41, 60],
+                    [61, 80],
+                    [81, 100],
+                    [81, 110],
+                  ]
+                    .map(
+                      ([a, b]) =>
+                        `<button type="button" class="btn-sm ghost js-rng-preset" data-start="${a}" data-end="${b}">${a}–${b}</button>`
+                    )
+                    .join('')}
+                  ${
+                    st.previewQuestions.length > 0
+                      ? `<button type="button" class="btn-sm p js-rng-preset" data-start="${nextStartNum}" data-end="${nextStartNum + 29}">Lanjut #${nextStartNum}–${nextStartNum + 29}</button>`
+                      : ''
+                  }
+                </div>
+              </div>`
+            : st.previewQuestions.length > 0
+              ? `<div class="opt full">
+                  <div class="row" style="gap:8px">
+                    <span class="m" style="font-size:12.5px">Sudah ada ${st.previewQuestions.length} soal di Preview.</span>
+                    <button type="button" class="btn-sm ghost" id="impSwitchResumeBtn">Custom Lanjut dari Nomor #${nextStartNum}</button>
+                  </div>
+                </div>`
+              : ''
+        }
       </div>
       <div class="prefs">
         <label class="chk">
           <input type="checkbox" id="impGenExpl" ${st.generateExplanation ? 'checked' : ''}>
           Otomatis tentukan kunci &amp; generate pembahasan dengan AI jika dokumen/teks hanya berisi soal
         </label>
+        ${
+          st.previewQuestions.length > 0
+            ? `<label class="chk">
+                <input type="checkbox" id="impAppendPrev" ${st.appendPreview ? 'checked' : ''}>
+                Gabungkan hasil ekstrak ke Preview yang sudah ada (${st.previewQuestions.length} soal)
+              </label>`
+            : ''
+        }
       </div>
       <div class="row">
-        <button type="button" class="p" id="impRunBtn">${icon('sparkles', 15)}<span>Baca &amp; Ekstrak Soal</span></button>
+        <button type="button" class="p" id="impRunBtn">${icon('sparkles', 15)}<span>${
+          st.rangeMode === 'custom' ? `Baca & Ekstrak Soal (${st.rangeStart}–${st.rangeEnd})` : 'Baca & Ekstrak Soal'
+        }</span></button>
         <span class="m" id="impStatus"></span>
       </div>`;
     }
@@ -1041,8 +1107,76 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
       if (lblEl) lblEl.oninput = (e) => (st.sourceLabel = e.target.value);
       const catEl = root.querySelector('#impCatHint');
       if (catEl) catEl.onchange = (e) => (st.categoryHint = e.target.value);
-      const rngEl = root.querySelector('#impRange');
-      if (rngEl) rngEl.oninput = (e) => (st.questionRange = e.target.value);
+      const rngModeEl = root.querySelector('#impRangeMode');
+      if (rngModeEl) {
+        rngModeEl.onchange = (e) => {
+          st.rangeMode = e.target.value;
+          st.questionRange = st.rangeMode === 'custom' ? `${st.rangeStart}-${st.rangeEnd}` : 'all';
+          render();
+        };
+      }
+      const rngStartEl = root.querySelector('#impRangeStart');
+      const rngEndEl = root.querySelector('#impRangeEnd');
+      const syncRunBtnLabel = () => {
+        const lbl = root.querySelector('#impRunBtn span');
+        if (lbl && st.rangeMode === 'custom') {
+          lbl.textContent = `Baca & Ekstrak Soal (${st.rangeStart}–${st.rangeEnd})`;
+        }
+      };
+      if (rngStartEl) {
+        rngStartEl.oninput = (e) => {
+          const val = Number(e.target.value);
+          if (Number.isFinite(val) && val >= 1) st.rangeStart = Math.floor(val);
+          syncRunBtnLabel();
+        };
+        rngStartEl.onchange = () => {
+          st.rangeStart = Math.max(1, Number(rngStartEl.value) || 1);
+          rngStartEl.value = st.rangeStart;
+          if (st.rangeEnd < st.rangeStart) {
+            st.rangeEnd = st.rangeStart;
+            if (rngEndEl) rngEndEl.value = st.rangeEnd;
+          }
+          st.questionRange = `${st.rangeStart}-${st.rangeEnd}`;
+          syncRunBtnLabel();
+        };
+      }
+      if (rngEndEl) {
+        rngEndEl.oninput = (e) => {
+          const val = Number(e.target.value);
+          if (Number.isFinite(val) && val >= 1) st.rangeEnd = Math.floor(val);
+          syncRunBtnLabel();
+        };
+        rngEndEl.onchange = () => {
+          st.rangeEnd = Math.max(st.rangeStart, Number(rngEndEl.value) || st.rangeStart);
+          rngEndEl.value = st.rangeEnd;
+          st.questionRange = `${st.rangeStart}-${st.rangeEnd}`;
+          syncRunBtnLabel();
+        };
+      }
+      root.querySelectorAll('.js-rng-preset').forEach((btn) => {
+        btn.onclick = () => {
+          st.rangeMode = 'custom';
+          st.rangeStart = Number(btn.dataset.start) || 1;
+          st.rangeEnd = Number(btn.dataset.end) || st.rangeStart + 19;
+          st.questionRange = `${st.rangeStart}-${st.rangeEnd}`;
+          render();
+        };
+      });
+      const switchResumeBtn = root.querySelector('#impSwitchResumeBtn');
+      if (switchResumeBtn) {
+        switchResumeBtn.onclick = () => {
+          const nextNum =
+            st.previewQuestions.reduce((m, q) => Math.max(m, Number(q.originalNumber) || 0), st.previewQuestions.length) + 1;
+          st.rangeMode = 'custom';
+          st.rangeStart = nextNum;
+          st.rangeEnd = nextNum + 29;
+          st.appendPreview = true;
+          st.questionRange = `${st.rangeStart}-${st.rangeEnd}`;
+          render();
+        };
+      }
+      const appendPrevEl = root.querySelector('#impAppendPrev');
+      if (appendPrevEl) appendPrevEl.onchange = (e) => (st.appendPreview = e.target.checked);
       const modeEl = root.querySelector('#impMode');
       if (modeEl) modeEl.onchange = (e) => (st.mode = e.target.value);
       const genEl = root.querySelector('#impGenExpl');
@@ -1105,8 +1239,15 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
         runBtn.onclick = async () => {
           const statusEl = root.querySelector('#impStatus');
           const willUseAi = st.mode === 'ai' || (st.mode === 'auto' && meta.aiConfigured);
-          const range = parseRangeSpec(st.questionRange);
-          const shouldBatchExtract = willUseAi && !range.singleSpec && (range.isAll || range.end - range.start + 1 > 20);
+          const effectiveRangeStr =
+            st.rangeMode === 'custom'
+              ? `${Math.max(1, Number(st.rangeStart) || 1)}-${Math.max(Number(st.rangeStart) || 1, Number(st.rangeEnd) || 1)}`
+              : 'all';
+          st.questionRange = effectiveRangeStr;
+          const range = parseRangeSpec(effectiveRangeStr);
+          const batchSize = 15;
+          const shouldBatchExtract = willUseAi && !range.singleSpec && (range.isAll || range.end - range.start + 1 > batchSize);
+          const basePreview = st.appendPreview && st.previewQuestions.length ? [...st.previewQuestions] : [];
 
           setButtonLoading(runBtn, true, 'Membaca Dokumen...');
           if (statusEl) statusEl.textContent = '';
@@ -1119,14 +1260,28 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
                 fileName: st.fileName || 'dokumen-cpns.pdf',
                 sourceLabel: st.sourceLabel,
                 categoryHint: st.categoryHint,
-                questionRange: st.questionRange,
+                questionRange: effectiveRangeStr,
                 mode: st.mode,
                 generateExplanation: st.generateExplanation,
               });
-              st.previewQuestions = res.questions || [];
-              st.importInfo = `${res.notes || ''} (Metode: ${res.method === 'ai' ? `AI ${res.model}` : 'Parser Lokal'}${
-                res.pageCount ? ` · ~${res.pageCount} halaman` : ''
-              })`;
+              const incoming = res.questions || [];
+              if (basePreview.length) {
+                const seen = new Set(basePreview.map((q) => String(q.question || '').toLowerCase().replace(/\s+/g, ' ').trim()));
+                const merged = [...basePreview];
+                for (const q of incoming) {
+                  const stem = String(q.question || '').toLowerCase().replace(/\s+/g, ' ').trim();
+                  if (stem && !seen.has(stem)) {
+                    seen.add(stem);
+                    merged.push(q);
+                  }
+                }
+                st.previewQuestions = merged;
+              } else {
+                st.previewQuestions = incoming;
+              }
+              st.importInfo = `${res.notes || ''} (Total Preview: ${st.previewQuestions.length} soal · Metode: ${
+                res.method === 'ai' ? `AI ${res.model}` : 'Parser Lokal'
+              }${res.pageCount ? ` · ~${res.pageCount} halaman` : ''})`;
               render();
               if (!st.previewQuestions.length && res.warnings?.length) {
                 const stEl = document.getElementById('impStatus');
@@ -1137,17 +1292,19 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
 
             // Multi-batch extraction for large docs (e.g. 100-110 questions)
             const collected = [];
-            const seenStems = new Set();
+            const seenStems = new Set(
+              basePreview.map((q) => String(q.question || '').toLowerCase().replace(/\s+/g, ' ').trim()).filter(Boolean)
+            );
             let estimatedTotal = 0;
             let pageCount = 0;
             let usedModel = '';
             let batchWarn = '';
-            const batchSize = 20;
+            let stoppedAtCursor = 0;
 
             for (let cursor = range.start; cursor <= range.end; cursor += batchSize) {
               const batchEnd = Math.min(cursor + batchSize - 1, range.end);
               if (statusEl) {
-                statusEl.textContent = `Mengekstrak soal nomor ${cursor}–${batchEnd}... (terkumpul ${collected.length} soal)`;
+                statusEl.textContent = `Mengekstrak soal nomor ${cursor}–${batchEnd}... (terkumpul ${collected.length} soal baru)`;
               }
 
               let res;
@@ -1163,11 +1320,12 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
                   generateExplanation: false,
                 });
               } catch (err) {
-                if (err?.status === 422 && collected.length > 0) {
+                if (err?.status === 422 && (collected.length > 0 || basePreview.length > 0)) {
                   break;
                 }
-                if (collected.length > 0) {
-                  batchWarn = `Ekstraksi berhenti di nomor ${cursor} (${err.message}).`;
+                if (collected.length > 0 || basePreview.length > 0) {
+                  stoppedAtCursor = cursor;
+                  batchWarn = `Ekstraksi berhenti di nomor ${cursor} (${err.message}). Form rentang otomatis disiapkan untuk lanjut dari #${cursor}.`;
                   break;
                 }
                 throw err;
@@ -1189,7 +1347,7 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
 
               if (!batchList.length || addedInBatch === 0) break;
               if (range.isAll && estimatedTotal > 0 && batchEnd >= estimatedTotal && batchList.length < batchSize) break;
-              if (range.isAll && batchList.length < 12 && estimatedTotal <= batchEnd) break;
+              if (range.isAll && batchList.length < 10 && estimatedTotal <= batchEnd) break;
             }
 
             let finalQuestions = collected;
@@ -1213,11 +1371,18 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
               }
             }
 
-            st.previewQuestions = finalQuestions;
+            st.previewQuestions = [...basePreview, ...finalQuestions];
+            if (stoppedAtCursor > 0) {
+              st.rangeMode = 'custom';
+              st.rangeStart = stoppedAtCursor;
+              st.rangeEnd = Math.max(stoppedAtCursor + 29, estimatedTotal || stoppedAtCursor + 29);
+              st.questionRange = `${st.rangeStart}-${st.rangeEnd}`;
+              st.appendPreview = true;
+            }
             st.previewStatus = batchWarn ? `<span class="warn">${esc(batchWarn)}</span>` : '';
-            st.importInfo = `Berhasil mengekstrak ${finalQuestions.length} soal dalam batch otomatis (Metode: AI ${usedModel || 'AI'}${
-              pageCount ? ` · ~${pageCount} halaman` : ''
-            }).`;
+            st.importInfo = `Berhasil mengekstrak ${finalQuestions.length} soal${
+              basePreview.length ? ` (digabung menjadi ${st.previewQuestions.length} soal)` : ''
+            } dalam batch otomatis (Metode: AI ${usedModel || 'AI'}${pageCount ? ` · ~${pageCount} halaman` : ''}).`;
             render();
           } catch (err) {
             if (!(await handleAdminUnauthorized(err)) && statusEl) {
@@ -1325,7 +1490,7 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
       }
 
       const clearPrev = root.querySelector('#impClearPreview');
-      if (clearPrev) clearPrev.onclick = () => { st.previewQuestions = []; st.previewStatus = ''; render(); };
+      if (clearPrev) clearPrev.onclick = () => { st.previewQuestions = []; st.previewStatus = ''; st.appendPreview = false; render(); };
 
       const savePrev = root.querySelector('#impSaveAllBtn');
       if (savePrev) {
@@ -1339,6 +1504,7 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
             });
             st.previewQuestions = [];
             st.previewStatus = '';
+            st.appendPreview = false;
             st.images = [];
             st.filterSource = label;
             await onRefreshMeta();

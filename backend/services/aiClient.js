@@ -87,7 +87,9 @@ function postJsonIpv4(urlString, headers, payloadObj, timeoutMs) {
 
 function shouldFallbackModel(err) {
   if (err.isNetworkError) return false;
-  return isRetryableError(err) || isQuotaError(err) || [404, 429, 503, 529].includes(err.status);
+  if ([404, 429, 503, 529].includes(err.status)) return true;
+  if (/no longer available|deprecated|not supported|not found/i.test(err.message || '')) return true;
+  return isRetryableError(err) || isQuotaError(err);
 }
 
 async function withRetry(fn) {
