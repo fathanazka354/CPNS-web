@@ -519,6 +519,22 @@ async function importFromImages({
 
   const finalQuestions = await ensureExplanationsIfRequested(normalized, generateExplanation);
 
+  if (validImages.length === 1 && finalQuestions.length === 1 && !finalQuestions[0].visual) {
+    const q0 = finalQuestions[0];
+    const looksFigural =
+      q0.subCategory === 'Figural & Pola' ||
+      /gambar\s+[a-e]|perhatikan gambar|pola gambar|pencerminan|rotasi/i.test(
+        `${q0.question} ${Object.values(q0.options || {}).join(' ')}`
+      );
+    if (looksFigural) {
+      const rawStr = String(validImages[0].base64 || '');
+      const dataUrl = rawStr.startsWith('data:')
+        ? rawStr
+        : `data:${validImages[0].mimeType || 'image/png'};base64,${rawStr}`;
+      finalQuestions[0] = { ...q0, visual: { type: 'image', dataUrl } };
+    }
+  }
+
   return {
     method: 'ai-image',
     provider: config.aiProvider,

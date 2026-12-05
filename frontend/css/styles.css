@@ -396,6 +396,37 @@ button.opt-btn.wrong .opt-key { background: var(--bad); color: #fff; border-colo
 }
 .fig-lbl { font-size: 11px; font-weight: 700; color: var(--m); margin-bottom: 4px; }
 
+.q-visual-wrap {
+  margin: 12px 0;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--c2);
+  border: 1px solid var(--b-soft);
+  text-align: center;
+}
+.q-visual-img {
+  max-width: 100%;
+  max-height: 360px;
+  border-radius: 8px;
+  object-fit: contain;
+  background: #fff;
+}
+.q-img-attach {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  margin-top: 8px;
+  border: 1.5px dashed var(--b);
+  border-radius: 8px;
+  background: var(--c2);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.q-img-attach:focus { outline: 2px solid var(--p); outline-offset: 1px; }
+
 /* Passing Grade & Report */
 .rpt { background: var(--c); border: 1px solid var(--b-soft); border-radius: 12px; padding: 22px; margin: 12px 0; box-shadow: var(--shadow); }
 .rpt-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; border-bottom: 2px solid var(--b); padding-bottom: 14px; margin-bottom: 16px; }

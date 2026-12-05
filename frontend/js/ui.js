@@ -236,6 +236,16 @@ export function showTestExitModal({
 
 export function renderQuestionVisual(visual) {
   if (!visual || typeof visual !== 'object') return '';
+  if (visual.type === 'image' && typeof visual.dataUrl === 'string') {
+    const cleanUrl = visual.dataUrl.trim();
+    if (!/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(cleanUrl)) {
+      return '';
+    }
+    return `<div class="q-visual-wrap">
+      <img class="q-visual-img" src="${cleanUrl}" alt="${esc(visual.caption || 'Gambar soal')}">
+      ${visual.caption ? `<div class="m" style="font-size:12px;margin-top:6px">${esc(visual.caption)}</div>` : ''}
+    </div>`;
+  }
   if (visual.type === 'figural_sequence' && Array.isArray(visual.steps)) {
     const cells = visual.steps
       .map((step) => {

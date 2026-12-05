@@ -251,13 +251,23 @@ async function buildMockSession({
   };
 }
 
+function buildVisualInlineParts(promptText, visual) {
+  if (visual?.type !== 'image' || typeof visual?.dataUrl !== 'string') return undefined;
+  const match = visual.dataUrl.trim().match(/^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=]+)$/i);
+  if (!match) return undefined;
+  const mimeType = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
+  return [{ text: promptText }, { inlineData: { mimeType, data: match[2] } }];
+}
+
 async function explainQuestion({ questionObj, questionId, userAnswer = '' }) {
   const target = questionObj || readQuestions().find((q) => String(q.id) === String(questionId));
   if (!target) {
     throw createApiError(404, 'Soal tidak ditemukan.');
   }
 
-  const aiOut = await runPrompt(buildExplainQuestionPrompt({ questionObj: target, userAnswer }), {
+  const promptText = buildExplainQuestionPrompt({ questionObj: target, userAnswer });
+  const aiOut = await runPrompt(promptText, {
+    inlineParts: buildVisualInlineParts(promptText, target.visual),
     maxTokens: 4000,
   });
 
@@ -325,6 +335,7 @@ async function generateExplanationsForQuestions({
         question: q.question || '',
         options: q.options || {},
         correctAnswer: q.correctAnswer || '',
+        visual: q.visual || null,
         hasAnswerKey: hasAnswerKey !== null ? Boolean(hasAnswerKey) : Boolean(q.hasAnswerKey ?? hasExpl),
       });
     }
@@ -340,10 +351,26 @@ async function generateExplanationsForQuestions({
   }
 
   const resultMap = new Map();
-  const chunkSize = 6;
+  const withImages = pending.filter((item) => item.visual?.type === 'image' && item.visual?.dataUrl && String(item.question || '').trim());
+  const textOnly = pending.filter((item) => !(item.visual?.type === 'image' && item.visual?.dataUrl) && String(item.question || '').trim());
 
-  for (let i = 0; i < pending.length; i += chunkSize) {
-    const chunk = pending.slice(i, i + chunkSize).filter((item) => String(item.question || '').trim());
+  for (const item of withImages) {
+    const promptText = buildSolveAndExplainBatchPrompt({ questions: [item] });
+    const out = await runPrompt(promptText, {
+      inlineParts: buildVisualInlineParts(promptText, item.visual),
+      maxTokens: 6000,
+      timeoutMs: 90000,
+    });
+    const results = Array.isArray(out?.results) ? out.results : [];
+    for (const r of results) {
+      const idx = Number(r?.index);
+      if (Number.isInteger(idx)) resultMap.set(idx, r);
+    }
+  }
+
+  const chunkSize = 6;
+  for (let i = 0; i < textOnly.length; i += chunkSize) {
+    const chunk = textOnly.slice(i, i + chunkSize);
     if (!chunk.length) continue;
 
     const out = await runPrompt(buildSolveAndExplainBatchPrompt({ questions: chunk }), {
@@ -614,10 +641,16 @@ async function repairReportedQuestion({ questionId, reason = '', note = '' }) {
     throw createApiError(404, 'Soal tidak ditemukan di Bank Soal.');
   }
 
-  const aiOut = await runPrompt(
-    buildRepairOrReplaceQuestionPrompt({ questionObj: target, reportReason: reason, reportNote: note }),
-    { maxTokens: 4500, timeoutMs: 75000 }
-  );
+  const repairPrompt = buildRepairOrReplaceQuestionPrompt({
+    questionObj: target,
+    reportReason: reason,
+    reportNote: note,
+  });
+  const aiOut = await runPrompt(repairPrompt, {
+    inlineParts: buildVisualInlineParts(repairPrompt, target.visual),
+    maxTokens: 4500,
+    timeoutMs: 75000,
+  });
 
   const nextCategory = normalizeCategory(aiOut?.category || target.category);
   const nextOptions =

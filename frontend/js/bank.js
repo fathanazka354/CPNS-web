@@ -1,6 +1,6 @@
 import { api } from './api.js';
 import { catClass, esc } from './utils.js';
-import { icon, setButtonLoading } from './ui.js';
+import { icon, renderQuestionVisual, setButtonLoading } from './ui.js';
 
 const OPTION_KEYS = ['A', 'B', 'C', 'D', 'E'];
 const SKD_ORDER = ['TWK', 'TIU', 'TKP'];
@@ -47,7 +47,7 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
     editDraft: null,
     showManualForm: false,
     manualAutoExpl: true,
-    manualExtra: { keyTip: '', commonTrap: '', optionScores: null },
+    manualExtra: { keyTip: '', commonTrap: '', optionScores: null, visual: null },
     previewStatus: '',
     bankStatus: '',
     reports: [],
@@ -166,6 +166,23 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
     </div>`;
   }
 
+  function questionNeedsVisual(q) {
+    if (!q || q.visual) return false;
+    const txt = `${q.question || ''} ${Object.values(q.options || {}).join(' ')}`.toLowerCase();
+    return q.subCategory === 'Figural & Pola' || /\bgambar\s+[a-e]\b|perhatikan gambar|pola gambar/.test(txt);
+  }
+
+  function renderVisualEditorBlock(visual, scopeAttr) {
+    return `${renderQuestionVisual(visual)}
+      <div class="q-img-attach" tabindex="0" ${scopeAttr}>
+        <input type="file" class="js-q-img-file" accept="image/*" hidden>
+        <span class="row" style="gap:6px">${icon('image', 14)}<span><b>${
+          visual?.type === 'image' ? 'Ganti Gambar Soal' : 'Lampirkan Gambar Soal'
+        }</b> <span class="m">(klik pilih gambar, seret, atau klik di sini lalu Ctrl+V / Cmd+V screenshot)</span></span></span>
+        ${visual ? '<button type="button" class="btn-sm ghost del js-q-img-clear">Hapus Gambar</button>' : ''}
+      </div>`;
+  }
+
   function renderPreviewCards() {
     if (!st.previewQuestions.length) return '';
     const meta = getMeta();
@@ -195,6 +212,7 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
               ${subOpts.map((s) => `<option value="${esc(s)}" ${q.subCategory === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}
             </select>
             ${!hasExpl ? '<span class="pill warn">Belum ada pembahasan</span>' : ''}
+            ${questionNeedsVisual(q) ? '<span class="pill warn">Perlu Lampirkan Gambar</span>' : ''}
           </div>
           <div class="row" style="gap:6px">
             ${
@@ -209,6 +227,7 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
           <label>Teks Soal</label>
           <textarea class="js-imp-q" data-idx="${idx}" style="min-height:70px">${esc(q.question)}</textarea>
         </div>
+        ${renderVisualEditorBlock(q.visual, `data-vis-scope="preview" data-idx="${idx}"`)}
         <div class="form-grid" style="margin:8px 0">
           ${OPTION_KEYS.map(
             (k) => `<div class="opt">
@@ -322,6 +341,7 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
         <div class="opt full">
           <label for="mnQ">Pertanyaan</label>
           <textarea id="mnQ" style="min-height:80px" placeholder="Tulis atau tempel pertanyaan di sini (jika hanya isi soal saja, AI bisa menentukan opsi, kunci &amp; pembahasannya)..."></textarea>
+          ${renderVisualEditorBlock(st.manualExtra?.visual || null, 'data-vis-scope="manual"')}
         </div>
         ${OPTION_KEYS.map(
           (k) => `<div class="opt"><label for="mnOpt${k}">Opsi ${k} (opsional jika pakai AI)</label><input id="mnOpt${k}" type="text" placeholder="Pilihan ${k}"></div>`
@@ -745,6 +765,7 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
           <div class="opt">
             <label for="edQ">Pertanyaan</label>
             <textarea id="edQ" style="min-height:75px">${esc(d.question)}</textarea>
+            ${renderVisualEditorBlock(d.visual || null, 'data-vis-scope="edit"')}
           </div>
           <div class="form-grid" style="margin:8px 0">
             ${OPTION_KEYS.map(
@@ -808,6 +829,7 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
             <span class="pill">${esc(q.subCategory)}</span>
             <span class="pill">${esc(q.source)}</span>
             ${!q.explanation ? '<span class="pill warn">Belum ada pembahasan</span>' : ''}
+            ${questionNeedsVisual(q) ? '<span class="pill warn">Perlu Gambar</span>' : ''}
           </div>
           <div class="row" style="gap:6px">
             <button type="button" class="btn-sm ghost js-edit-q" data-qid="${esc(q.id)}">Edit</button>
@@ -820,6 +842,7 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
           </div>
         </div>
         <p class="q" style="font-size:14.5px;margin:8px 0">${esc(q.question)}</p>
+        ${renderQuestionVisual(q.visual)}
         <div class="row" style="gap:6px;margin-bottom:6px">${optsSummary}</div>
         <div class="m" style="font-size:12.5px">
           <b>Kunci: ${esc(q.correctAnswer)}</b> · ${esc(q.options?.[q.correctAnswer] || '')}
@@ -1711,7 +1734,7 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
       if (openMn) {
         openMn.onclick = () => {
           st.showManualForm = !st.showManualForm;
-          st.manualExtra = { keyTip: '', commonTrap: '', optionScores: null };
+          st.manualExtra = { keyTip: '', commonTrap: '', optionScores: null, visual: null };
           render();
         };
       }
@@ -1757,6 +1780,7 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
                   question,
                   options,
                   correctAnswer: root.querySelector('#mnAns').value,
+                  visual: st.manualExtra?.visual || null,
                 },
               ],
               overwriteExisting: true,
@@ -1788,6 +1812,7 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
                 keyTip: solved.keyTip || '',
                 commonTrap: solved.commonTrap || '',
                 optionScores: solved.optionScores || null,
+                visual: st.manualExtra?.visual || null,
               };
               if (errEl) errEl.innerHTML = `<span class="ok">Kunci &amp; pembahasan berhasil digenerate (${esc(res.model || 'AI')}). Periksa lalu klik Simpan Soal.</span>`;
             }
@@ -1834,11 +1859,12 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
                   explanation: explVal,
                   keyTip: st.manualExtra?.keyTip || '',
                   commonTrap: st.manualExtra?.commonTrap || '',
+                  visual: st.manualExtra?.visual || null,
                 },
               ],
             });
             st.showManualForm = false;
-            st.manualExtra = { keyTip: '', commonTrap: '', optionScores: null };
+            st.manualExtra = { keyTip: '', commonTrap: '', optionScores: null, visual: null };
             await onRefreshMeta();
             await refreshBank();
           } catch (err) {
@@ -1937,17 +1963,104 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
         };
       }
 
+      const syncEditDraftFromDom = () => {
+        if (!st.editDraft) return;
+        st.editDraft.question = root.querySelector('#edQ')?.value ?? st.editDraft.question;
+        for (const k of OPTION_KEYS) {
+          st.editDraft.options[k] = root.querySelector(`#edOpt${k}`)?.value ?? st.editDraft.options[k];
+        }
+        st.editDraft.correctAnswer = root.querySelector('#edAns')?.value || st.editDraft.correctAnswer;
+        st.editDraft.subCategory = root.querySelector('#edSub')?.value || st.editDraft.subCategory;
+        st.editDraft.explanation = root.querySelector('#edExpl')?.value ?? st.editDraft.explanation;
+        st.editDraft.keyTip = root.querySelector('#edTip')?.value ?? st.editDraft.keyTip;
+        st.editDraft.commonTrap = root.querySelector('#edTrap')?.value ?? st.editDraft.commonTrap;
+      };
+
+      const applyVisualAttachment = async (attachEl, fileOrNull) => {
+        const scope = attachEl.dataset.visScope;
+        let nextVisual = null;
+        if (fileOrNull) {
+          const dataUrl = await readFileAsDataUrl(fileOrNull);
+          nextVisual = { type: 'image', dataUrl };
+        }
+        if (scope === 'preview') {
+          const idx = Number(attachEl.dataset.idx);
+          if (st.previewQuestions[idx]) {
+            st.previewQuestions[idx].visual = nextVisual;
+            render();
+          }
+        } else if (scope === 'edit' && st.editDraft) {
+          syncEditDraftFromDom();
+          st.editDraft.visual = nextVisual;
+          render();
+        } else if (scope === 'manual') {
+          const mnQ = root.querySelector('#mnQ')?.value;
+          const mnExpl = root.querySelector('#mnExpl')?.value;
+          const mnSource = root.querySelector('#mnSource')?.value;
+          const mnCat = root.querySelector('#mnCat')?.value;
+          const mnSub = root.querySelector('#mnSub')?.value;
+          const mnAns = root.querySelector('#mnAns')?.value;
+          const mnOpts = OPTION_KEYS.map((k) => root.querySelector(`#mnOpt${k}`)?.value);
+          st.manualExtra.visual = nextVisual;
+          render();
+          if (mnCat && root.querySelector('#mnCat')) root.querySelector('#mnCat').value = mnCat;
+          if (mnSub && root.querySelector('#mnSub')) root.querySelector('#mnSub').value = mnSub;
+          if (mnAns && root.querySelector('#mnAns')) root.querySelector('#mnAns').value = mnAns;
+          if (mnSource !== undefined && root.querySelector('#mnSource')) root.querySelector('#mnSource').value = mnSource;
+          if (mnQ !== undefined && root.querySelector('#mnQ')) root.querySelector('#mnQ').value = mnQ;
+          if (mnExpl !== undefined && root.querySelector('#mnExpl')) root.querySelector('#mnExpl').value = mnExpl;
+          OPTION_KEYS.forEach((k, i) => {
+            if (mnOpts[i] !== undefined && root.querySelector(`#mnOpt${k}`)) root.querySelector(`#mnOpt${k}`).value = mnOpts[i];
+          });
+        }
+      };
+
+      root.querySelectorAll('.q-img-attach').forEach((box) => {
+        const fileInp = box.querySelector('.js-q-img-file');
+        const clrBtn = box.querySelector('.js-q-img-clear');
+        box.onclick = (e) => {
+          if (e.target.closest('.js-q-img-clear')) return;
+          fileInp?.click();
+        };
+        if (fileInp) {
+          fileInp.onchange = (e) => {
+            const f = e.target.files?.[0];
+            if (f && f.type?.startsWith('image/')) applyVisualAttachment(box, f);
+          };
+        }
+        if (clrBtn) {
+          clrBtn.onclick = (e) => {
+            e.stopPropagation();
+            applyVisualAttachment(box, null);
+          };
+        }
+        box.ondragover = (e) => { e.preventDefault(); box.style.borderColor = 'var(--p)'; };
+        box.ondragleave = () => { box.style.borderColor = ''; };
+        box.ondrop = (e) => {
+          e.preventDefault();
+          box.style.borderColor = '';
+          const f = e.dataTransfer?.files?.[0];
+          if (f && f.type?.startsWith('image/')) applyVisualAttachment(box, f);
+        };
+        box.onpaste = (e) => {
+          const items = e.clipboardData?.items || [];
+          for (const it of items) {
+            if (it.type?.startsWith('image/')) {
+              const f = it.getAsFile();
+              if (f) {
+                e.preventDefault();
+                applyVisualAttachment(box, f);
+                break;
+              }
+            }
+          }
+        };
+      });
+
       const edCat = root.querySelector('#edCat');
       if (edCat && st.editDraft) {
         edCat.onchange = (e) => {
-          st.editDraft.question = root.querySelector('#edQ')?.value ?? st.editDraft.question;
-          for (const k of OPTION_KEYS) {
-            st.editDraft.options[k] = root.querySelector(`#edOpt${k}`)?.value ?? st.editDraft.options[k];
-          }
-          st.editDraft.correctAnswer = root.querySelector('#edAns')?.value || st.editDraft.correctAnswer;
-          st.editDraft.explanation = root.querySelector('#edExpl')?.value ?? st.editDraft.explanation;
-          st.editDraft.keyTip = root.querySelector('#edTip')?.value ?? st.editDraft.keyTip;
-          st.editDraft.commonTrap = root.querySelector('#edTrap')?.value ?? st.editDraft.commonTrap;
+          syncEditDraftFromDom();
           st.editDraft.category = e.target.value;
           st.editDraft.subCategory = meta.categories?.[st.editDraft.category]?.subCategories?.[0] || '';
           if (st.editDraft.category === 'TKP' && !st.editDraft.optionScores) {
@@ -1985,6 +2098,7 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
             explanation: root.querySelector('#edExpl')?.value.trim() || '',
             keyTip: root.querySelector('#edTip')?.value.trim() || '',
             commonTrap: root.querySelector('#edTrap')?.value.trim() || '',
+            visual: st.editDraft.visual || null,
           };
 
           setButtonLoading(saveEditBtn, true, 'Menyimpan...');
