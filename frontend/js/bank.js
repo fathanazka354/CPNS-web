@@ -937,7 +937,7 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
     };
 
     root.innerHTML = `${renderAdminGateCard()}
-    ${renderAdminReportsHtml()}
+    ${renderReportsPanelHtml()}
     ${renderAdminBuilderHtml(meta)}
 
     <div class="card">
