@@ -95,6 +95,7 @@ const config = {
     "data/materials.json",
   ]),
   historyFile: resolvePath(process.env.HISTORY_FILE, ["data/history.json"]),
+  reportsFile: resolvePath(process.env.REPORTS_FILE, ["data/reports.json"]),
   frontendDir: resolvePath(process.env.FRONTEND_DIR, ["frontend"]),
   maxHistory: toPositiveInt(process.env.MAX_HISTORY, 200),
   adminUsername: process.env.ADMIN_USERNAME || "",

@@ -1,5 +1,12 @@
 const { SKD_CATEGORIES } = require('../constants/cpns');
 
+const READABLE_EXPLANATION_RULE = `ATURAN FORMAT PEMBAHASAN (WAJIB MUDAH DIBACA MANUSIA):
+- Tulis dengan bahasa yang ringkas, jelas, langsung ke inti, dan terstruktur menggunakan baris baru (\\n) agar nyaman dibaca.
+- DILARANG menulis monolog internal/kebingungan (seperti "Tunggu, mari kita hitung ulang...", "Apakah ada kesalahan?", "Mungkin soal typo?", atau memaksakan hitungan yang salah demi mencocokkan kunci yang keliru).
+- Jangan menumpuk semua langkah dalam satu paragraf panjang! Pisahkan antar bagian dengan baris baru (\\n\\n):
+  * Untuk hitungan/penalaran: gunakan format "Diketahui:\\n- ...\\n\\nLangkah Penyelesaian:\\n1. ...\\n2. ...\\n\\nKesimpulan:\\nJawaban yang tepat adalah [Huruf] ([Nilai])."
+  * Untuk materi/kasus (TWK/TKP): gunakan format "Inti Soal:\\n...\\n\\nAnalisis:\\n- ...\\n\\nKesimpulan:\\nJawaban paling tepat adalah [Huruf] karena ..."`;
+
 function buildGenerateCpnsQuestionsPrompt({
   category = 'TWK',
   subCategory = '',
@@ -34,7 +41,8 @@ function buildGenerateCpnsQuestionsPrompt({
 Buat tepat ${count} soal latihan ${category} (${cfg.name}) tingkat kesulitan ${difficulty}.
 ${subNote}
 ${focusNote}
-${tkpRule}${avoidBlock}
+${tkpRule}
+${READABLE_EXPLANATION_RULE}${avoidBlock}
 
 Format output WAJIB JSON valid tanpa markdown dengan struktur:
 {
@@ -53,7 +61,7 @@ Format output WAJIB JSON valid tanpa markdown dengan struktur:
       },
       "correctAnswer": "A",
       "optionScores": ${category === 'TKP' ? '{"A":5,"B":4,"C":3,"D":2,"E":1}' : 'null'},
-      "explanation": "pembahasan lengkap, runtut, disertai dasar hukum/rumus/alasan tiap opsi",
+      "explanation": "pembahasan terstruktur dengan baris baru (\\n) sesuai aturan format (Diketahui/Langkah/Kesimpulan atau Inti/Analisis/Kesimpulan)",
       "keyTip": "trik cepat / kata kunci untuk menjawab soal tipe ini dalam < 50 detik",
       "commonTrap": "jebakan umum yang sering membuat peserta salah memilih"
     }
@@ -70,13 +78,11 @@ function buildExplainQuestionPrompt({ questionObj, userAnswer = '' }) {
   const tkpExtra =
     questionObj.category === 'TKP'
       ? hasSavedExplanation
-        ? `Bobot Skor TKP: ${JSON.stringify(questionObj.optionScores || {})}. Jelaskan mengapa opsi skor 5 paling tepat dibanding opsi skor 4 dan 3 berdasarkan nilai dasar ASN BerAKHLAK.`
+        ? `Bobot Skor TKP tersimpan: ${JSON.stringify(questionObj.optionScores || {})}. Jelaskan mengapa opsi skor 5 paling tepat dibanding opsi skor 4 dan 3 berdasarkan nilai dasar ASN BerAKHLAK (koreksi jika ada yang kurang tepat).`
         : `Tentukan bobot skor TKP (5 paling ideal hingga 1 paling kurang tepat) berdasarkan nilai dasar ASN BerAKHLAK (catatan bobot saat ini: ${JSON.stringify(questionObj.optionScores || {})}, koreksi jika perlu) dan jelaskan alasan perbandingannya.`
-      : hasSavedExplanation
-        ? `Kunci Jawaban: ${questionObj.correctAnswer}. Jelaskan langkah sistematis menemukan jawaban benar serta alasan mengapa opsi lain salah.`
-        : `Catatan Kunci: ${questionObj.correctAnswer || 'belum terverifikasi'}. Hitung/analisis ulang soal secara mandiri berdasarkan pengetahuanmu untuk memastikan jawaban paling benar, lalu jelaskan langkah sistematis menemukan jawaban benar serta alasan mengapa opsi lain salah.`;
+      : `Catatan Kunci Tersimpan: ${questionObj.correctAnswer || 'belum terverifikasi'}. Hitung dan analisis soal ini secara mandiri terlebih dahulu dengan 100% teliti. Jika kunci tersimpan sudah tepat, jelaskan langkah menemukannya. Jika setelah dihitung/dianalisis kunci tersimpan ternyata keliru, JANGAN memaksakan jawaban yang salah — perbaiki "correctAnswer" ke huruf yang benar, isi "verifiedOptionText" dengan teks opsi yang benar, dan jelaskan jawaban sebenarnya secara jelas dan jujur (tambahkan 1 baris catatan singkat di Kesimpulan jika kunci tersimpan sebelumnya keliru).`;
 
-  return `Kamu adalah Tutor Ahli SKD CPNS Indonesia. Berikan pembahasan mendalam, mudah dipahami, dan terstruktur untuk soal berikut.
+  return `Kamu adalah Tutor Ahli SKD CPNS Indonesia. Berikan pembahasan yang akurat, terstruktur rapi, dan sangat mudah dibaca untuk soal berikut.
 
 Kategori: ${questionObj.category} · Sub-materi: ${questionObj.subCategory || '-'}
 Soal:
@@ -88,13 +94,15 @@ ${optsText}
 ${tkpExtra}
 Jawaban Peserta: ${userAnswer || '(belum memilih)'}
 
+${READABLE_EXPLANATION_RULE}
+
 Balas HANYA dengan JSON valid tanpa markdown:
 {
   "correctAnswer": "A",
   "verifiedOptionText": "salin persis teks dari pilihan yang benar sesuai correctAnswer",
-  "explanation": "pembahasan detail langkah demi langkah dalam Bahasa Indonesia yang jelas",
+  "explanation": "pembahasan terstruktur rapi dengan \\n antar bagian (Diketahui / Langkah Penyelesaian / Kesimpulan), tanpa monolog internal",
   "optionAnalysis": [
-    {"option": "A", "status": "Benar/Skor 5/Salah", "reason": "alasan singkat mengapa tepat atau kurang tepat"}
+    {"option": "A", "status": "Benar/Skor 5/Salah", "reason": "alasan singkat dan jelas (1 kalimat)"}
   ],
   "keyTip": "trik cepat / rumus / dasar pasal yang wajib diingat",
   "commonTrap": "jebakan yang harus dihindari peserta",
@@ -136,7 +144,9 @@ ATURAN PENTING:
    - TKP: Pelayanan Publik, Jejaring Kerja, Sosial Budaya, Teknologi Informasi & Komunikasi, Profesionalisme, Anti Radikalisme
 3. Untuk TWK & TIU: verifikasi perhitungan/logika/pasal 100% akurat. Sebelum menetapkan huruf "correctAnswer" ("A"-"E"), COCOKKAN hasil akhir hitungan/kesimpulan dengan teks tiap opsi A..E (misal jika hasil = 25 dan opsi C = "25", maka "correctAnswer" WAJIB "C", jangan tertukar dengan huruf lain!), salin teks opsi tersebut ke "verifiedOptionText", dan set "optionScores": null.
 4. Untuk TKP: isi "optionScores" dengan bobot unik 1 sampai 5 untuk masing-masing A..E sesuai nilai ASN BerAKHLAK, set "correctAnswer" ke huruf dengan skor 5, dan salin teks opsi skor 5 ke "verifiedOptionText".
-5. Tulis "explanation" secara runtut, jelas, dan tuntas (sertakan langkah hitung/logika/pasal dan alasan mengapa opsi lain kurang tepat/salah), serta isi "keyTip" dan "commonTrap".
+5. Tulis "explanation" secara runtut, jelas, dan tuntas, serta isi "keyTip" dan "commonTrap".
+
+${READABLE_EXPLANATION_RULE}
 
 Daftar soal:
 ${itemsText}
@@ -191,6 +201,7 @@ Sumber paket: "${sourceLabel}"
 ${catInstruction}
 ${rangeInstruction}
 ${explInstruction}
+${READABLE_EXPLANATION_RULE}
 ${textPayload}
 
 ATURAN PENTING:
@@ -267,6 +278,8 @@ Sumber paket: "${sourceLabel}"
 ${catInstruction}
 ${explInstruction}
 
+${READABLE_EXPLANATION_RULE}
+
 ATURAN PENTING:
 1. Baca seluruh teks soal, angka, pecahan, tabel, pola deret, atau gambar figural pada screenshot/foto secara teliti. Jika soal TIU Figural memiliki gambar/diagram pada foto, deskripsikan bentuk/unsur/pola gambar tersebut secara sangat jelas pada teks "question" sehingga tetap bisa dikerjakan peserta.
 2. Ekstrak seluruh opsi A, B, C, D, E secara lengkap jika tersedia pada gambar. Jika gambar hanya memuat pertanyaan tanpa pilihan A-E, buatkan 5 opsi A-E standar CAT CPNS yang logis agar soal tetap bisa dikerjakan.
@@ -298,10 +311,60 @@ Balas HANYA dengan JSON valid tanpa markdown:
 }`;
 }
 
+function buildRepairOrReplaceQuestionPrompt({ questionObj, reportReason = '', reportNote = '' }) {
+  const optsText = ['A', 'B', 'C', 'D', 'E']
+    .map((k) => `${k}. ${questionObj.options?.[k] || '(kosong)'}`)
+    .join('\n');
+
+  return `Kamu adalah Editor & Penyusun Soal Ahli SKD CPNS BKN / KemenPAN-RB Indonesia.
+Peserta melaporkan kendala pada soal berikut. Tugasmu memeriksa soal ini secara menyeluruh, menentukan apakah cukup diperbaiki ("fix") atau perlu diganti soal baru sejenis ("replace"), dan memastikan soal menjadi 100% valid, bebas typo, dan kunci jawabannya cocok persis dengan opsi.
+
+Laporan Peserta:
+- Alasan: ${reportReason || 'Kunci jawaban atau teks soal keliru'}
+- Catatan Tambahan: ${reportNote || '(tidak ada catatan tambahan)'}
+
+Data Soal Saat Ini:
+Kategori: ${questionObj.category} · Sub-materi: ${questionObj.subCategory || '-'}
+Soal:
+"""${questionObj.question}"""
+
+Pilihan:
+${optsText}
+
+Kunci Tersimpan Saat Ini: ${questionObj.correctAnswer || '-'}
+Pembahasan Tersimpan Saat Ini: ${questionObj.explanation || '(kosong)'}
+
+ATURAN KEPUTUSAN:
+1. Pilih "action": "fix" jika soal intinya bagus namun hanya salah kunci jawaban, pembahasan keliru, atau ada typo kecil/angka kurang tepat yang mudah dibenarkan sambil mempertahankan konteks soal aslinya.
+2. Pilih "action": "replace" jika soal aslinya rusak parah, terpotong, tidak masuk akal, atau mustahil dijawab sehingga lebih baik dibuatkan 1 soal baru berkualitas HOTS pada kategori & sub-materi yang sama.
+3. Untuk TWK & TIU: verifikasi hitungan/logika/pasal 100% akurat. Pastikan "correctAnswer" ("A"-"E") benar-benar menunjuk pada opsi yang berisi hasil hitungan/jawaban benar, dan salin teks opsi tersebut ke "verifiedOptionText". Set "optionScores": null.
+4. Untuk TKP: isi "optionScores" unik 1..5 untuk A..E sesuai nilai ASN BerAKHLAK, set "correctAnswer" ke huruf skor 5, dan salin teksnya ke "verifiedOptionText".
+5. Jelaskan perubahan yang dilakukan secara ringkas pada "repairSummary".
+
+${READABLE_EXPLANATION_RULE}
+
+Balas HANYA dengan JSON valid tanpa markdown:
+{
+  "action": "fix",
+  "repairSummary": "ringkasan singkat apa yang diperbaiki/diganti",
+  "category": "${questionObj.category}",
+  "subCategory": "${questionObj.subCategory || ''}",
+  "question": "teks soal final yang bersih dan bebas typo",
+  "options": {"A": "", "B": "", "C": "", "D": "", "E": ""},
+  "correctAnswer": "A",
+  "verifiedOptionText": "salin persis teks opsi jawaban yang benar",
+  "optionScores": ${questionObj.category === 'TKP' ? '{"A":5,"B":4,"C":3,"D":2,"E":1}' : 'null'},
+  "explanation": "pembahasan terstruktur rapi dengan \\n antar bagian",
+  "keyTip": "trik cepat",
+  "commonTrap": "jebakan umum"
+}`;
+}
+
 module.exports = {
   buildGenerateCpnsQuestionsPrompt,
   buildExplainQuestionPrompt,
   buildSolveAndExplainBatchPrompt,
+  buildRepairOrReplaceQuestionPrompt,
   buildPdfExtractPrompt,
   buildImageExtractPrompt,
   buildMaterialStudyGuidePrompt,

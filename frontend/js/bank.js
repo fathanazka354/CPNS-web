@@ -50,6 +50,9 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
     manualExtra: { keyTip: '', commonTrap: '', optionScores: null },
     previewStatus: '',
     bankStatus: '',
+    reports: [],
+    reportStatus: '',
+    showAllReports: false,
     loaded: false,
     loginError: '',
   };
@@ -57,17 +60,22 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
   async function refreshBank() {
     if (!getMeta().isAdmin) {
       st.bankList = [];
+      st.reports = [];
       st.loaded = false;
       render();
       return;
     }
     try {
-      const res = await api.getQuestions({
-        category: st.filterCat,
-        source: st.filterSource,
-        q: st.searchQ,
-      });
-      st.bankList = res.questions || [];
+      const [qRes, repRes] = await Promise.all([
+        api.getQuestions({
+          category: st.filterCat,
+          source: st.filterSource,
+          q: st.searchQ,
+        }),
+        api.getReports().catch(() => ({ reports: [] })),
+      ]);
+      st.bankList = qRes.questions || [];
+      st.reports = repRes.reports || [];
       st.loaded = true;
       render();
     } catch (err) {
@@ -118,10 +126,12 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
   function renderAdminGateCard() {
     const meta = getMeta();
     if (meta.isAdmin) {
+      const openReportsCount = st.reports.filter((r) => r.status === 'open').length;
       return `<div class="card" style="padding:12px 18px">
         <div class="row-between">
           <div class="row">
             <span class="pill ok">${icon('shield-check', 14)}<span>Mode Admin Aktif (${esc(meta.adminUsername || 'root')})</span></span>
+            <span class="pill ${openReportsCount ? 'warn' : ''}">${icon('flag', 13)}<span>Laporan Soal: ${openReportsCount}</span></span>
             <span class="m" style="font-size:13px">Anda dapat membuat soal langsung via AI, upload Gambar, upload PDF, atau input manual.</span>
           </div>
           <button type="button" class="btn-sm ghost" id="adminLogoutBtn">Logout Admin</button>
@@ -846,7 +856,88 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
           : 'Tidak ada soal ditemukan pada filter ini.'
       }</div>`;
 
+    const renderReportsPanelHtml = () => {
+      if (!st.reports.length && !st.reportStatus) return '';
+      const openReports = st.reports.filter((r) => r.status === 'open');
+      const visibleReports = st.showAllReports ? st.reports : openReports;
+      if (!openReports.length && !st.showAllReports && !st.reportStatus) {
+        return `<div class="card" style="padding:12px 18px">
+          <div class="row-between">
+            <span class="m" style="font-size:13px">Tidak ada laporan soal yang menunggu review (${st.reports.length} riwayat selesai).</span>
+            <button type="button" class="btn-sm ghost" id="repToggleAllBtn">Lihat Riwayat Laporan</button>
+          </div>
+        </div>`;
+      }
+
+      const itemsHtml = visibleReports
+        .map((r) => {
+          const isOpen = r.status === 'open';
+          const dt = r.createdAt ? new Date(r.createdAt).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' }) : '';
+          return `<div class="rpt-q-card ${isOpen ? '' : 'ok'}" style="margin:8px 0">
+            <div class="row-between">
+              <div class="row" style="gap:6px">
+                <span class="pill ${isOpen ? 'warn' : 'ok'}">${isOpen ? 'Perlu Review' : 'Selesai'}</span>
+                <span class="cat-pill ${catClass(r.category)}">${esc(r.category)}</span>
+                ${r.subCategory ? `<span class="pill">${esc(r.subCategory)}</span>` : ''}
+                ${r.source ? `<span class="pill">${esc(r.source)}</span>` : ''}
+                <span class="pill">${esc(r.reason)}</span>
+                ${dt ? `<span class="m" style="font-size:11.5px">${esc(dt)}</span>` : ''}
+              </div>
+              <div class="row" style="gap:6px">
+                ${
+                  isOpen && r.questionId
+                    ? `<button type="button" class="btn-sm ghost js-rep-edit" data-qid="${esc(r.questionId)}">Edit Soal &amp; Kunci</button>`
+                    : ''
+                }
+                ${
+                  isOpen && r.questionId && meta.aiConfigured
+                    ? `<button type="button" class="btn-sm p js-rep-ai-fix" data-id="${esc(r.id)}" data-qid="${esc(r.questionId)}">${icon('sparkles', 14)}<span>Perbaiki / Ganti (AI)</span></button>`
+                    : ''
+                }
+                ${
+                  isOpen && r.questionId
+                    ? `<button type="button" class="btn-sm ghost del js-rep-del-q" data-id="${esc(r.id)}" data-qid="${esc(r.questionId)}">${icon('trash', 14)}<span>Hapus Soal</span></button>`
+                    : ''
+                }
+                ${
+                  isOpen
+                    ? `<button type="button" class="btn-sm ghost js-rep-resolve" data-id="${esc(r.id)}">Tandai Selesai</button>`
+                    : `<button type="button" class="btn-sm ghost del js-rep-rm" data-id="${esc(r.id)}">Hapus Log</button>`
+                }
+              </div>
+            </div>
+            <p class="q" style="font-size:14px;margin:8px 0 4px">${esc(r.question)}</p>
+            <div class="m" style="font-size:12.5px">
+              ${r.correctAnswer ? `<b>Kunci tersimpan: ${esc(r.correctAnswer)}</b>` : ''}
+              ${r.userAnswer ? ` · Jawaban pelapor: <b>${esc(r.userAnswer)}</b>` : ''}
+              ${r.note ? `<div style="margin-top:4px;color:var(--t)"><b>Catatan peserta:</b> ${esc(r.note)}</div>` : ''}
+              ${r.resolutionNote ? `<div style="margin-top:4px;color:var(--ok)"><b>Tindak lanjut:</b> ${esc(r.resolutionNote)}</div>` : ''}
+            </div>
+          </div>`;
+        })
+        .join('');
+
+      return `<div class="card">
+        <div class="row-between">
+          <div>
+            <h2 class="card-title">Laporan Soal dari Peserta (${openReports.length} Menunggu Review)</h2>
+            <p class="m" style="margin:0">Review soal yang dilaporkan peserta: edit manual kunci/typo, minta AI perbaiki/ganti soal, atau hapus soal.</p>
+            ${st.reportStatus ? `<div class="m" style="font-size:12.5px;margin-top:6px">${st.reportStatus}</div>` : ''}
+          </div>
+          ${
+            st.reports.length > openReports.length
+              ? `<button type="button" class="btn-sm ghost" id="repToggleAllBtn">${
+                  st.showAllReports ? 'Hanya yang Perlu Review' : `Lihat Semua (${st.reports.length})`
+                }</button>`
+              : ''
+          }
+        </div>
+        ${itemsHtml || '<div class="m" style="margin-top:10px">Semua laporan sudah diselesaikan.</div>'}
+      </div>`;
+    };
+
     root.innerHTML = `${renderAdminGateCard()}
+    ${renderAdminReportsHtml()}
     ${renderAdminBuilderHtml(meta)}
 
     <div class="card">
@@ -920,6 +1011,9 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
     if (err?.status === 401) {
       st.loginError = 'Sesi admin berakhir atau belum login. Silakan login kembali.';
       st.bankList = [];
+      st.reports = [];
+      st.editingId = null;
+      st.editDraft = null;
       st.loaded = false;
       st.page = 1;
       await onRefreshMeta();
@@ -959,6 +1053,9 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
         st.previewQuestions = [];
         st.showManualForm = false;
         st.bankList = [];
+        st.reports = [];
+        st.editingId = null;
+        st.editDraft = null;
         st.loaded = false;
         st.page = 1;
         await onRefreshMeta();
@@ -1907,6 +2004,116 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
           }
         };
       }
+
+      const repToggleBtn = root.querySelector('#repToggleAllBtn');
+      if (repToggleBtn) {
+        repToggleBtn.onclick = () => {
+          st.showAllReports = !st.showAllReports;
+          render();
+        };
+      }
+
+      root.querySelectorAll('.js-rep-edit').forEach((btn) => {
+        btn.onclick = async () => {
+          const qid = String(btn.dataset.qid || '');
+          if (!qid) return;
+          if (st.filterCat !== 'ALL' || st.filterSource !== 'all' || st.searchQ) {
+            st.filterCat = 'ALL';
+            st.filterSource = 'all';
+            st.searchQ = '';
+            await refreshBank();
+          }
+          const ordered = [];
+          for (const cat of SKD_ORDER) {
+            st.bankList.filter((q) => q.category === cat).forEach((q) => ordered.push(q));
+          }
+          st.bankList.forEach((q) => {
+            if (!SKD_ORDER.includes(q.category)) ordered.push(q);
+          });
+          const idx = ordered.findIndex((q) => String(q.id) === qid);
+          if (idx === -1) {
+            st.reportStatus = '<span class="warn">Soal tidak ditemukan di Bank Soal (mungkin sudah dihapus).</span>';
+            render();
+            return;
+          }
+          const target = ordered[idx];
+          st.page = Math.floor(idx / st.pageSize) + 1;
+          st.editingId = String(target.id);
+          st.editDraft = {
+            ...target,
+            options: { ...(target.options || {}) },
+            optionScores: target.optionScores ? { ...target.optionScores } : null,
+          };
+          render();
+          root.querySelector(`[data-edit-qid="${CSS.escape(qid)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        };
+      });
+
+      root.querySelectorAll('.js-rep-ai-fix').forEach((btn) => {
+        btn.onclick = async () => {
+          const repId = btn.dataset.id;
+          const qid = btn.dataset.qid;
+          const rep = st.reports.find((r) => String(r.id) === String(repId));
+          st.reportStatus = '';
+          setButtonLoading(btn, true, 'AI Memperbaiki...');
+          try {
+            const res = await api.repairQuestion({
+              questionId: qid,
+              reason: rep?.reason || '',
+              note: rep?.note || '',
+            });
+            st.reportStatus = `<span class="ok">${
+              res.action === 'replace' ? 'Soal diganti baru' : 'Soal diperbaiki'
+            } (${esc(res.model || 'AI')}): ${esc(res.repairSummary)}</span>`;
+            await onRefreshMeta();
+            await refreshBank();
+          } catch (err) {
+            if (!(await handleAdminUnauthorized(err))) {
+              st.reportStatus = `<span class="del">${esc(err.message)}</span>`;
+              render();
+            }
+          } finally {
+            setButtonLoading(btn, false);
+          }
+        };
+      });
+
+      root.querySelectorAll('.js-rep-del-q').forEach((btn) => {
+        btn.onclick = async () => {
+          if (!confirm('Hapus soal yang dilaporkan ini dari Bank Soal?')) return;
+          try {
+            await api.deleteQuestion(btn.dataset.qid);
+            st.reportStatus = '<span class="ok">Soal dihapus dan laporan ditandai selesai.</span>';
+            await onRefreshMeta();
+            await refreshBank();
+          } catch (err) {
+            await handleAdminUnauthorized(err);
+          }
+        };
+      });
+
+      root.querySelectorAll('.js-rep-resolve').forEach((btn) => {
+        btn.onclick = async () => {
+          try {
+            await api.updateReport({ id: btn.dataset.id, status: 'resolved', resolutionNote: 'Ditinjau Admin' });
+            await onRefreshMeta();
+            await refreshBank();
+          } catch (err) {
+            await handleAdminUnauthorized(err);
+          }
+        };
+      });
+
+      root.querySelectorAll('.js-rep-rm').forEach((btn) => {
+        btn.onclick = async () => {
+          try {
+            await api.deleteReport(btn.dataset.id);
+            await refreshBank();
+          } catch (err) {
+            await handleAdminUnauthorized(err);
+          }
+        };
+      });
 
       root.querySelectorAll('.js-del-q').forEach((btn) => {
         btn.onclick = async () => {

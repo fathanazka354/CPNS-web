@@ -4,6 +4,18 @@ import { icon, renderQuestionVisual, setButtonLoading } from './ui.js';
 
 const OPTION_KEYS = ['A', 'B', 'C', 'D', 'E'];
 
+function formatReadableExplanation(raw) {
+  let s = esc(String(raw || '').trim());
+  if (!s) return '';
+  s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(
+    /\s+(?=(?:Diketahui|Ditanya|Langkah\s*\d*|Langkah Penyelesaian|Analisis|Inti Soal|Kesimpulan)\s*:)/gi,
+    '\n\n'
+  );
+  s = s.replace(/\n{3,}/g, '\n\n');
+  return s.trim();
+}
+
 export function renderQuestionReviewCard(item, { indexLabel = '', showAiButton = true } = {}) {
   const isTkp = item.category === 'TKP';
   const statusCls = isTkp ? 'tkp' : item.isCorrect ? 'ok' : 'bad';
@@ -71,13 +83,17 @@ export function renderQuestionReviewCard(item, { indexLabel = '', showAiButton =
         <b>Pembahasan</b>
         ${
           showAiButton
-            ? `<button type="button" class="btn-sm ghost no-print js-ai-explain-btn" data-qid="${esc(item.id)}">${icon('sparkles', 14)}<span>Jelaskan Detail (AI)</span></button>`
+            ? `<div class="row no-print" style="gap:6px">
+                <button type="button" class="btn-sm ghost js-report-q-btn" data-qid="${esc(item.id)}">${icon('flag', 14)}<span>Laporkan Soal</span></button>
+                <button type="button" class="btn-sm ghost js-ai-explain-btn" data-qid="${esc(item.id)}">${icon('sparkles', 14)}<span>Jelaskan Detail (AI)</span></button>
+              </div>`
             : ''
         }
       </div>
-      <div class="expl-sec js-expl-body">${esc(explText)}</div>
+      <div class="expl-sec js-expl-body">${formatReadableExplanation(explText)}</div>
       ${item.keyTip ? `<div class="tip-strip"><b>Trik Cepat:</b> ${esc(item.keyTip)}</div>` : ''}
       ${item.commonTrap ? `<div class="trap-strip"><b>Jebakan Umum:</b> ${esc(item.commonTrap)}</div>` : ''}
+      <div class="js-report-box no-print" hidden></div>
       <div class="js-ai-extra" hidden></div>
     </div>
   </article>`;
@@ -106,12 +122,17 @@ export function bindReportInteractions(container, items = [], { onPracticeWeak =
           .map((o) => `<li><b>${esc(o.option)} (${esc(o.status)}):</b> ${esc(o.reason)}</li>`)
           .join('');
         extraEl.hidden = false;
+        const correctedBadge =
+          res.keyWasCorrected && res.correctAnswer
+            ? `<span class="pill ok">Koreksi Tutor AI: Jawaban tepat adalah ${esc(res.correctAnswer)}</span>`
+            : '';
         extraEl.innerHTML = `<div style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--b)">
           <div class="row" style="gap:6px;margin-bottom:6px">
             <span class="pill">${icon('sparkles', 13)} Tutor AI (${esc(res.model || 'AI')})</span>
+            ${correctedBadge}
             ${res.relatedConcept ? `<span class="pill">${esc(res.relatedConcept)}</span>` : ''}
           </div>
-          <div class="expl-sec">${esc(res.explanation)}</div>
+          <div class="expl-sec">${formatReadableExplanation(res.explanation)}</div>
           ${optRows ? `<ul class="mat-list" style="font-size:13px">${optRows}</ul>` : ''}
           ${res.keyTip ? `<div class="tip-strip"><b>Trik AI:</b> ${esc(res.keyTip)}</div>` : ''}
           ${res.commonTrap ? `<div class="trap-strip"><b>Jebakan:</b> ${esc(res.commonTrap)}</div>` : ''}
@@ -122,6 +143,79 @@ export function bindReportInteractions(container, items = [], { onPracticeWeak =
       } finally {
         setButtonLoading(btn, false);
       }
+    };
+  });
+
+  container.querySelectorAll('.js-report-q-btn').forEach((btn) => {
+    btn.onclick = () => {
+      const qid = btn.dataset.qid;
+      const item = itemMap.get(String(qid));
+      if (!item) return;
+      const card = btn.closest('.rpt-q-card');
+      const box = card?.querySelector('.js-report-box');
+      if (!box) return;
+
+      if (!box.hidden && box.dataset.sent !== '1') {
+        box.hidden = true;
+        return;
+      }
+      if (box.dataset.sent === '1') return;
+
+      box.hidden = false;
+      box.innerHTML = `<div style="margin-top:10px;padding:10px 12px;border-radius:10px;border:1px solid var(--b);background:var(--c)">
+        <div style="font-size:13px;font-weight:600;margin-bottom:8px">Laporkan Kendala Soal ke Admin</div>
+        <div class="form-grid" style="margin:0 0 8px">
+          <div class="opt">
+            <label>Jenis Kendala</label>
+            <select class="js-rep-reason">
+              <option value="Kunci jawaban keliru">Kunci jawaban keliru</option>
+              <option value="Typo pada soal atau opsi">Typo pada soal atau opsi</option>
+              <option value="Soal tidak lengkap / terpotong">Soal tidak lengkap / terpotong</option>
+              <option value="Pembahasan tidak sesuai">Pembahasan tidak sesuai</option>
+            </select>
+          </div>
+          <div class="opt">
+            <label>Catatan untuk Admin (Opsional)</label>
+            <input type="text" class="js-rep-note" placeholder="Contoh: Harusnya jawaban B (25 cm), bukan C (20)">
+          </div>
+        </div>
+        <div class="row" style="gap:6px">
+          <button type="button" class="btn-sm p js-rep-submit">${icon('flag', 13)}<span>Kirim Laporan</span></button>
+          <button type="button" class="btn-sm ghost js-rep-cancel">Batal</button>
+          <span class="m js-rep-status" style="font-size:12.5px"></span>
+        </div>
+      </div>`;
+
+      box.querySelector('.js-rep-cancel').onclick = () => {
+        box.hidden = true;
+      };
+      box.querySelector('.js-rep-submit').onclick = async () => {
+        const subBtn = box.querySelector('.js-rep-submit');
+        const reason = box.querySelector('.js-rep-reason')?.value || 'Kunci jawaban keliru';
+        const note = box.querySelector('.js-rep-note')?.value.trim() || '';
+        const stEl = box.querySelector('.js-rep-status');
+        setButtonLoading(subBtn, true, 'Mengirim...');
+        try {
+          await api.submitReport({
+            questionId: item.id,
+            category: item.category,
+            subCategory: item.subCategory,
+            source: item.source,
+            question: item.question,
+            correctAnswer: item.correctAnswer,
+            options: item.options,
+            userAnswer: item.userAnswer || '',
+            reason,
+            note,
+          });
+          box.dataset.sent = '1';
+          box.innerHTML = `<div class="tip-strip" style="margin-top:10px"><b>Laporan terkirim ke Admin.</b> Terima kasih, soal ini akan segera ditinjau (${esc(reason)}).</div>`;
+        } catch (err) {
+          if (stEl) stEl.innerHTML = `<span class="del">${esc(err.message)}</span>`;
+        } finally {
+          setButtonLoading(subBtn, false);
+        }
+      };
     };
   });
 

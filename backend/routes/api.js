@@ -2,12 +2,17 @@ const { config, getActiveModel, isAiConfigured } = require('../config/env');
 const { MOCK_PRESETS, SKD_CATEGORIES } = require('../constants/cpns');
 const {
   addQuestionsToBank,
+  addReport,
   deleteHistoryById,
   deleteQuestionById,
   deleteQuestionsBySource,
+  deleteReportById,
   readHistory,
   readQuestions,
+  readReports,
+  resolveReportsByQuestionId,
   updateQuestionById,
+  updateReportStatus,
 } = require('../storage/jsonStore');
 const { createApiError } = require('../services/aiClient');
 const {
@@ -30,6 +35,7 @@ const {
   generateExplanationsForQuestions,
   generateMaterialGuide,
   getMaterialsPayload,
+  repairReportedQuestion,
 } = require('../services/cpnsService');
 
 function sendJson(res, status, body, extraHeaders = {}) {
@@ -118,6 +124,9 @@ async function handleApiRequest(req, res, pathname) {
       total: questions.length,
     };
     const session = getAdminSession(req);
+    const openReportsCount = session
+      ? readReports().filter((r) => r.status === 'open').length
+      : 0;
     return sendJson(res, 200, {
       categories: SKD_CATEGORIES,
       presets: MOCK_PRESETS,
@@ -129,6 +138,7 @@ async function handleApiRequest(req, res, pathname) {
       model: getActiveModel(),
       isAdmin: Boolean(session),
       adminUsername: session?.u || null,
+      openReportsCount,
     });
   }
 
@@ -184,6 +194,7 @@ async function handleApiRequest(req, res, pathname) {
     if (!payload?.id) throw createApiError(400, 'ID soal wajib diisi.');
     const updated = updateQuestionById(payload.id, payload.patch || payload);
     if (!updated) throw createApiError(404, 'Soal tidak ditemukan.');
+    resolveReportsByQuestionId(payload.id, 'Soal telah diedit oleh Admin');
     return sendJson(res, 200, { ok: true, question: updated });
   }
 
@@ -196,7 +207,16 @@ async function handleApiRequest(req, res, pathname) {
       return sendJson(res, 200, deleteQuestionsBySource(source));
     }
     if (!id) throw createApiError(400, 'Parameter id atau source wajib diisi.');
-    return sendJson(res, 200, deleteQuestionById(id));
+    const delRes = deleteQuestionById(id);
+    resolveReportsByQuestionId(id, 'Soal telah dihapus oleh Admin');
+    return sendJson(res, 200, delRes);
+  }
+
+  if (pathname === '/api/questions/repair' && req.method === 'POST') {
+    requireAdmin(req);
+    const payload = await readJsonBody(req);
+    if (!payload?.questionId) throw createApiError(400, 'ID soal wajib diisi.');
+    return sendJson(res, 200, await repairReportedQuestion(payload));
   }
 
   if (pathname === '/api/questions/generate' && req.method === 'POST') {
@@ -271,6 +291,56 @@ async function handleApiRequest(req, res, pathname) {
     const targetId = Number(urlObj.searchParams.get('id'));
     deleteHistoryById(targetId);
     return sendJson(res, 200, { ok: true });
+  }
+
+  if (pathname === '/api/reports' && req.method === 'POST') {
+    const payload = await readJsonBody(req);
+    const questionId = String(payload?.questionId || '').trim();
+    const stored = questionId ? readQuestions().find((q) => String(q.id) === questionId) : null;
+    const questionText = stored?.question || String(payload?.question || '').trim();
+    if (!questionText) {
+      throw createApiError(400, 'Data soal untuk laporan tidak valid.');
+    }
+    const report = addReport({
+      questionId,
+      category: stored?.category || payload?.category || 'TWK',
+      subCategory: stored?.subCategory || payload?.subCategory || '',
+      source: stored?.source || payload?.source || '',
+      question: questionText,
+      correctAnswer: stored?.correctAnswer || payload?.correctAnswer || '',
+      options: stored?.options || payload?.options || null,
+      reason: payload?.reason || 'Kunci jawaban keliru',
+      note: payload?.note || '',
+      userAnswer: payload?.userAnswer || '',
+    });
+    return sendJson(res, 200, { ok: true, report });
+  }
+
+  if (pathname === '/api/reports' && req.method === 'GET') {
+    requireAdmin(req);
+    const reports = readReports();
+    const openCount = reports.filter((r) => r.status === 'open').length;
+    return sendJson(res, 200, { reports, openCount });
+  }
+
+  if (pathname === '/api/reports' && req.method === 'PATCH') {
+    requireAdmin(req);
+    const payload = await readJsonBody(req);
+    if (!payload?.id) throw createApiError(400, 'ID laporan wajib diisi.');
+    const updated = updateReportStatus(payload.id, {
+      status: payload.status || 'resolved',
+      resolutionNote: payload.resolutionNote || '',
+    });
+    if (!updated) throw createApiError(404, 'Laporan tidak ditemukan.');
+    return sendJson(res, 200, { ok: true, report: updated });
+  }
+
+  if (pathname === '/api/reports' && req.method === 'DELETE') {
+    requireAdmin(req);
+    const urlObj = new URL(req.url, 'http://localhost');
+    const id = urlObj.searchParams.get('id');
+    if (!id) throw createApiError(400, 'Parameter id wajib diisi.');
+    return sendJson(res, 200, deleteReportById(id));
   }
 
   sendJson(res, 404, { error: 'not found' });

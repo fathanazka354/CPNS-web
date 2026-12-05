@@ -126,6 +126,76 @@ function deleteHistoryById(id) {
   writeJson(config.historyFile, next);
 }
 
+function readReports() {
+  const data = readJson(config.reportsFile, []);
+  return Array.isArray(data) ? data : [];
+}
+
+function writeReports(list) {
+  writeJson(config.reportsFile, Array.isArray(list) ? list : []);
+}
+
+function addReport(report) {
+  const list = readReports();
+  const entry = {
+    id: `rep-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    questionId: String(report?.questionId || ''),
+    category: String(report?.category || 'TWK'),
+    subCategory: String(report?.subCategory || ''),
+    source: String(report?.source || ''),
+    question: String(report?.question || '').trim(),
+    correctAnswer: String(report?.correctAnswer || ''),
+    options: report?.options && typeof report.options === 'object' ? report.options : null,
+    reason: String(report?.reason || 'Kunci jawaban keliru').trim(),
+    note: String(report?.note || '').trim(),
+    userAnswer: String(report?.userAnswer || '').trim(),
+    status: 'open',
+    resolutionNote: '',
+    createdAt: new Date().toISOString(),
+    resolvedAt: null,
+  };
+  list.unshift(entry);
+  writeReports(list.slice(0, 500));
+  return entry;
+}
+
+function updateReportStatus(id, { status = 'resolved', resolutionNote = '' } = {}) {
+  const list = readReports();
+  const idx = list.findIndex((r) => String(r.id) === String(id));
+  if (idx === -1) return null;
+  list[idx] = {
+    ...list[idx],
+    status: status === 'open' ? 'open' : status === 'dismissed' ? 'dismissed' : 'resolved',
+    resolutionNote: resolutionNote || list[idx].resolutionNote || '',
+    resolvedAt: status === 'open' ? null : new Date().toISOString(),
+  };
+  writeReports(list);
+  return list[idx];
+}
+
+function resolveReportsByQuestionId(questionId, resolutionNote = 'Soal telah diperbarui oleh Admin') {
+  if (!questionId) return 0;
+  const list = readReports();
+  let count = 0;
+  const now = new Date().toISOString();
+  const next = list.map((r) => {
+    if (String(r.questionId) === String(questionId) && r.status === 'open') {
+      count += 1;
+      return { ...r, status: 'resolved', resolutionNote, resolvedAt: now };
+    }
+    return r;
+  });
+  if (count > 0) writeReports(next);
+  return count;
+}
+
+function deleteReportById(id) {
+  const list = readReports();
+  const next = list.filter((r) => String(r.id) !== String(id));
+  writeReports(next);
+  return { ok: next.length !== list.length, total: next.length };
+}
+
 module.exports = {
   readQuestions,
   writeQuestions,
@@ -138,4 +208,9 @@ module.exports = {
   readHistory,
   prependHistory,
   deleteHistoryById,
+  readReports,
+  addReport,
+  updateReportStatus,
+  resolveReportsByQuestionId,
+  deleteReportById,
 };

@@ -65,6 +65,16 @@ export const api = {
   createPracticeSession: (payload) => postJson('/api/practice/session', payload),
   createMockSession: (payload) => postJson('/api/mock/session', payload),
   explainQuestion: (payload) => postJson('/api/questions/explain', payload),
+  repairQuestion: (payload) => postJson('/api/questions/repair', payload),
+  submitReport: (payload) => postJson('/api/reports', payload),
+  getReports: () => requestJson('/api/reports'),
+  updateReport: (payload) =>
+    requestJson('/api/reports', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  deleteReport: (id) => requestJson(`/api/reports?id=${encodeURIComponent(id)}`, { method: 'DELETE' }),
   submitSession: (payload) => postJson('/api/sessions/submit', payload),
   getHistory: () => requestJson('/api/history'),
   deleteHistory: (id) => requestJson(`/api/history?id=${encodeURIComponent(id)}`, { method: 'DELETE' }),

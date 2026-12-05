@@ -13,12 +13,14 @@ const {
   buildExplainQuestionPrompt,
   buildGenerateCpnsQuestionsPrompt,
   buildMaterialStudyGuidePrompt,
+  buildRepairOrReplaceQuestionPrompt,
   buildSolveAndExplainBatchPrompt,
 } = require('./prompts');
 const {
   prependHistory,
   readMaterials,
   readQuestions,
+  resolveReportsByQuestionId,
   updateQuestionById,
   updateQuestionsByIds,
 } = require('../storage/jsonStore');
@@ -259,13 +261,18 @@ async function explainQuestion({ questionObj, questionId, userAnswer = '' }) {
     maxTokens: 4000,
   });
 
+  const reconciledAns =
+    target.category === 'TKP'
+      ? target.correctAnswer
+      : reconcileCorrectAnswer(target.options, aiOut?.correctAnswer || target.correctAnswer, aiOut?.verifiedOptionText);
+  const keyWasCorrected = Boolean(target.category !== 'TKP' && OPTION_KEYS.includes(reconciledAns) && reconciledAns !== target.correctAnswer);
+
   if (questionId && aiOut?.explanation && !target.explanation) {
     const patch = {
       explanation: aiOut.explanation,
       keyTip: aiOut.keyTip || target.keyTip,
       commonTrap: aiOut.commonTrap || target.commonTrap,
     };
-    const reconciledAns = reconcileCorrectAnswer(target.options, aiOut.correctAnswer || target.correctAnswer, aiOut.verifiedOptionText);
     if (OPTION_KEYS.includes(reconciledAns) && target.category !== 'TKP') {
       patch.correctAnswer = reconciledAns;
     }
@@ -274,6 +281,8 @@ async function explainQuestion({ questionObj, questionId, userAnswer = '' }) {
 
   return {
     ...aiOut,
+    correctAnswer: target.category === 'TKP' ? target.correctAnswer : reconciledAns,
+    keyWasCorrected,
     provider: config.aiProvider,
     model: getActiveModel(),
   };
@@ -596,6 +605,57 @@ async function generateMaterialGuide({ category, subCategory }) {
   };
 }
 
+async function repairReportedQuestion({ questionId, reason = '', note = '' }) {
+  if (!isAiConfigured()) {
+    throw createApiError(400, 'Perbaikan otomatis memerlukan API key AI (GEMINI_API_KEY atau ANTHROPIC_API_KEY) di .env.');
+  }
+  const target = readQuestions().find((q) => String(q.id) === String(questionId));
+  if (!target) {
+    throw createApiError(404, 'Soal tidak ditemukan di Bank Soal.');
+  }
+
+  const aiOut = await runPrompt(
+    buildRepairOrReplaceQuestionPrompt({ questionObj: target, reportReason: reason, reportNote: note }),
+    { maxTokens: 4500, timeoutMs: 75000 }
+  );
+
+  const nextCategory = normalizeCategory(aiOut?.category || target.category);
+  const nextOptions =
+    aiOut?.options && countValidOptions(aiOut.options) >= 4 ? aiOut.options : target.options;
+  const reconciledAns =
+    nextCategory === 'TKP'
+      ? aiOut?.correctAnswer || target.correctAnswer
+      : reconcileCorrectAnswer(nextOptions, aiOut?.correctAnswer || target.correctAnswer, aiOut?.verifiedOptionText);
+
+  const updated = updateQuestionById(questionId, {
+    category: nextCategory,
+    subCategory: aiOut?.subCategory || target.subCategory,
+    question: aiOut?.question || target.question,
+    options: nextOptions,
+    correctAnswer: reconciledAns,
+    optionScores: nextCategory === 'TKP' ? aiOut?.optionScores || target.optionScores : null,
+    explanation: aiOut?.explanation || target.explanation,
+    keyTip: aiOut?.keyTip || target.keyTip,
+    commonTrap: aiOut?.commonTrap || target.commonTrap,
+  });
+
+  if (!updated) {
+    throw createApiError(500, 'Gagal menyimpan hasil perbaikan soal.');
+  }
+
+  const summary = String(aiOut?.repairSummary || 'Soal telah diperbarui oleh AI.').trim();
+  resolveReportsByQuestionId(questionId, summary);
+
+  return {
+    ok: true,
+    action: aiOut?.action === 'replace' ? 'replace' : 'fix',
+    repairSummary: summary,
+    question: updated,
+    provider: config.aiProvider,
+    model: getActiveModel(),
+  };
+}
+
 function getMaterialsPayload() {
   return {
     categories: SKD_CATEGORIES,
@@ -613,6 +673,7 @@ module.exports = {
   evaluateAndSaveSession,
   generateMaterialGuide,
   getMaterialsPayload,
+  repairReportedQuestion,
   dedupeQuestions,
   reconcileCorrectAnswer,
 };
