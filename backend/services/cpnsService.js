@@ -83,6 +83,7 @@ async function generateAiQuestions({
   count = 5,
   difficulty = 'Sedang-HOTS',
   topicFocus = '',
+  tiuFormat = 'baru',
   sourceLabel = '',
 }) {
   const cat = normalizeCategory(category);
@@ -96,6 +97,7 @@ async function generateAiQuestions({
       count: safeCount,
       difficulty,
       topicFocus,
+      tiuFormat,
       avoidQuestions: existing,
     }),
     { maxTokens: 12000, timeoutMs: 75000 }
@@ -105,7 +107,17 @@ async function generateAiQuestions({
     String(sourceLabel || '').trim() ||
     `AI Generate · ${cat}${subCategory && subCategory !== 'random' ? ` (${subCategory})` : ''}`;
   const list = (Array.isArray(out?.questions) ? out.questions : [])
-    .map((q) => normalizeQuestion({ ...q, category: cat, source: label }, label))
+    .map((q) =>
+      normalizeQuestion(
+        {
+          ...q,
+          category: cat,
+          source: label,
+          ...(cat === 'TIU' && tiuFormat === 'baru' ? { format: 'baru' } : {}),
+        },
+        label
+      )
+    )
     .filter(Boolean);
 
   if (!list.length) {
@@ -124,6 +136,7 @@ async function buildPracticeSession({
   subCategory = 'all',
   source = 'local',
   sourceName = '',
+  tiuFormat = 'all',
   count = 5,
   difficulty = 'Sedang-HOTS',
 }) {
@@ -137,6 +150,7 @@ async function buildPracticeSession({
       subCategory: subCategory === 'all' ? '' : subCategory,
       count: Math.min(15, safeCount),
       difficulty,
+      tiuFormat: tiuFormat === 'standar' ? 'standar' : 'baru',
     });
     return {
       source: 'ai',
@@ -149,6 +163,11 @@ async function buildPracticeSession({
   }
 
   let pool = readQuestions().filter((q) => q.category === cat);
+  if (cat === 'TIU' && tiuFormat === 'baru') {
+    pool = pool.filter((q) => q.format === 'baru');
+  } else if (cat === 'TIU' && tiuFormat === 'lama') {
+    pool = pool.filter((q) => q.format !== 'baru');
+  }
   if (sourceName && sourceName !== 'all') {
     pool = pool.filter((q) => q.source === sourceName);
   }
@@ -158,7 +177,7 @@ async function buildPracticeSession({
   }
 
   if (!pool.length) {
-    throw createApiError(404, `Belum ada soal ${cat} di Bank Lokal untuk filter ini. Anda bisa Import PDF atau pilih sumber AI Generate.`);
+    throw createApiError(404, `Belum ada soal ${cat} di Bank Lokal untuk filter ini. Anda bisa Import PDF/Tambah Soal atau ubah filter paket/format.`);
   }
 
   const uniquePool = dedupeQuestions(pool);
@@ -178,6 +197,8 @@ async function buildMockSession({
   presetId = 'mini',
   sourceMode = 'local',
   sourceName = '',
+  sectionSources = null,
+  tiuFormat = 'all',
   customCounts = null,
   customDurationMin = null,
   fillWithAi = false,
@@ -188,9 +209,10 @@ async function buildMockSession({
     ? Math.max(300, Math.round(Number(customDurationMin) * 60))
     : preset.durationSec;
 
-  let bank = readQuestions();
+  const allBank = readQuestions();
+  let bank = allBank;
   if (sourceMode === 'package' && sourceName) {
-    bank = bank.filter((q) => q.source === sourceName);
+    bank = allBank.filter((q) => q.source === sourceName);
   }
 
   const selected = [];
@@ -201,14 +223,29 @@ async function buildMockSession({
     const needed = Math.max(0, Number(counts[cat]) || 0);
     if (!needed) continue;
 
-    const catPool = dedupeQuestions(shuffle(bank.filter((q) => q.category === cat)), new Set(usedStems));
+    let rawPool = bank.filter((q) => q.category === cat);
+    if (sourceMode === 'per_section' && sectionSources && typeof sectionSources === 'object') {
+      const secSrc = String(sectionSources[cat] || 'all').trim();
+      if (secSrc === '__format_baru__') {
+        rawPool = allBank.filter((q) => q.category === cat && q.format === 'baru');
+      } else if (secSrc && secSrc !== 'all') {
+        rawPool = allBank.filter((q) => q.category === cat && q.source === secSrc);
+      } else {
+        rawPool = allBank.filter((q) => q.category === cat);
+      }
+    }
+    if (cat === 'TIU' && tiuFormat === 'baru') {
+      rawPool = rawPool.filter((q) => q.format === 'baru');
+    }
+
+    const catPool = dedupeQuestions(shuffle(rawPool), new Set(usedStems));
     let taken = catPool.slice(0, needed);
     taken.forEach((q) => usedStems.add(normalizeStemForDedupe(q)));
 
     if (taken.length < needed && fillWithAi && isAiConfigured()) {
       const missing = Math.min(15, needed - taken.length);
       try {
-        const aiRes = await generateAiQuestions({ category: cat, count: missing });
+        const aiRes = await generateAiQuestions({ category: cat, count: missing, tiuFormat: 'baru' });
         const freshAi = dedupeQuestions(aiRes.questions, usedStems);
         taken = [...taken, ...freshAi].slice(0, needed);
       } catch (err) {

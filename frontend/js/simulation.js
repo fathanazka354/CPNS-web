@@ -20,8 +20,9 @@ export function createSimulationModule({ getMeta, onRefreshMeta, onNavigate, onJ
   const mk = {
     phase: 'setup', // 'setup' | 'running' | 'result'
     presetId: 'mini',
-    sourceMode: 'local', // 'local' | 'package'
+    sourceMode: 'local', // 'local' | 'package' | 'per_section'
     sourceName: '',
+    sectionSources: { TWK: 'all', TIU: 'all', TKP: 'all' },
     fillWithAi: false,
     customTwk: 10,
     customTiu: 10,
@@ -49,6 +50,7 @@ export function createSimulationModule({ getMeta, onRefreshMeta, onNavigate, onJ
     subCategory: 'all',
     source: 'local',
     sourceName: 'all',
+    tiuFormat: 'all', // 'all' | 'baru' | 'standar'
     count: 5,
     difficulty: 'Sedang-HOTS',
     useTimer: true,
@@ -177,6 +179,7 @@ export function createSimulationModule({ getMeta, onRefreshMeta, onNavigate, onJ
       const sources = meta.sources || [];
       const breakdown = meta.sourceBreakdown || {};
       const counts = meta.counts || { TWK: 0, TIU: 0, TKP: 0, total: 0 };
+      const tiuBaruCount = Number(meta.tiuBaruCount || 0);
       if (mk.sourceMode === 'package' && !mk.sourceName && sources.length) {
         mk.sourceName = sources[0];
       }
@@ -186,12 +189,22 @@ export function createSimulationModule({ getMeta, onRefreshMeta, onNavigate, onJ
         mk.presetId === 'custom'
           ? { TWK: Number(mk.customTwk) || 0, TIU: Number(mk.customTiu) || 0, TKP: Number(mk.customTkp) || 0 }
           : activePreset?.counts || { TWK: 10, TIU: 10, TKP: 10 };
-      const availPool = mk.sourceMode === 'package' && mk.sourceName ? breakdown[mk.sourceName] || { TWK: 0, TIU: 0, TKP: 0 } : counts;
+      const availForSection = (cat) => {
+        if (mk.sourceMode === 'package' && mk.sourceName) {
+          return breakdown[mk.sourceName]?.[cat] || 0;
+        }
+        if (mk.sourceMode === 'per_section') {
+          const sel = mk.sectionSources?.[cat] || 'all';
+          if (cat === 'TIU' && sel === '__format_baru__') return tiuBaruCount;
+          if (sel !== 'all') return breakdown[sel]?.[cat] || 0;
+        }
+        return counts[cat] || 0;
+      };
       const plannedFlow = ['TWK', 'TIU', 'TKP']
         .map((cat) => {
           const target = targetCounts[cat] || 0;
           if (!target) return null;
-          const avail = availPool[cat] || 0;
+          const avail = availForSection(cat);
           const actual = mk.fillWithAi && meta.isAdmin && meta.aiConfigured ? target : Math.min(target, avail);
           return actual > 0 ? { cat, count: actual } : null;
         })
@@ -222,6 +235,7 @@ export function createSimulationModule({ getMeta, onRefreshMeta, onNavigate, onJ
             <select id="mkSourceMode">
               <option value="local" ${mk.sourceMode === 'local' ? 'selected' : ''}>Semua Bank Soal Tersimpan</option>
               <option value="package" ${mk.sourceMode === 'package' ? 'selected' : ''}>Khusus Paket / Import PDF Tertentu</option>
+              <option value="per_section" ${mk.sourceMode === 'per_section' ? 'selected' : ''}>Atur Paket per Section (TWK / TIU / TKP)</option>
             </select>
           </div>
           ${
@@ -238,7 +252,33 @@ export function createSimulationModule({ getMeta, onRefreshMeta, onNavigate, onJ
                       .join('') || '<option value="">Belum ada paket</option>'}
                   </select>
                 </div>`
-              : ''
+              : mk.sourceMode === 'per_section'
+                ? `<div class="opt full">
+                    <div class="form-grid-3" style="margin:0">
+                      ${['TWK', 'TIU', 'TKP']
+                        .map((cat) => {
+                          const cur = mk.sectionSources?.[cat] || 'all';
+                          const secSources = sources.filter((s) => (breakdown[s]?.[cat] || 0) > 0);
+                          return `<div class="opt">
+                            <label for="mkSecSrc${cat}">Sumber Section ${cat}</label>
+                            <select id="mkSecSrc${cat}" class="js-mk-sec-src" data-cat="${cat}">
+                              <option value="all" ${cur === 'all' ? 'selected' : ''}>Semua Bank ${cat} (${counts[cat] || 0} soal)</option>
+                              ${
+                                cat === 'TIU' && tiuBaruCount > 0
+                                  ? `<option value="__format_baru__" ${cur === '__format_baru__' ? 'selected' : ''}>Khusus TIU Format Baru (${tiuBaruCount} soal)</option>`
+                                  : ''
+                              }
+                              ${secSources
+                                .map((s) => `<option value="${esc(s)}" ${cur === s ? 'selected' : ''}>${esc(s)} (${breakdown[s][cat]} soal)</option>`)
+                                .join('')}
+                            </select>
+                          </div>`;
+                        })
+                        .join('')}
+                    </div>
+                    <div class="m" style="font-size:12px;margin-top:6px">Cocok untuk mencampur soal <b>TWK &amp; TKP</b> dari paket 2024 dengan soal <b>TIU</b> dari paket Format Baru Anda.</div>
+                  </div>`
+                : ''
           }
         </div>
 
@@ -316,6 +356,12 @@ export function createSimulationModule({ getMeta, onRefreshMeta, onNavigate, onJ
           renderMock();
         };
       }
+      root.querySelectorAll('.js-mk-sec-src').forEach((sel) => {
+        sel.onchange = (e) => {
+          mk.sectionSources[sel.dataset.cat] = e.target.value;
+          renderMock();
+        };
+      });
       if (mk.presetId === 'custom') {
         const bindNum = (id, key) => {
           const el = root.querySelector(id);
@@ -634,6 +680,7 @@ export function createSimulationModule({ getMeta, onRefreshMeta, onNavigate, onJ
         presetId: mk.presetId,
         sourceMode: mk.sourceMode,
         sourceName: mk.sourceName,
+        sectionSources: mk.sectionSources,
         fillWithAi: mk.fillWithAi,
       };
       if (mk.presetId === 'custom') {
@@ -754,9 +801,13 @@ export function createSimulationModule({ getMeta, onRefreshMeta, onNavigate, onJ
     const sources = meta.sources || [];
     const breakdown = meta.sourceBreakdown || {};
     const counts = meta.counts || { TWK: 0, TIU: 0, TKP: 0, total: 0 };
+    const tiuBaruCount = Number(meta.tiuBaruCount || 0);
     const catSources = sources.filter((s) => (breakdown[s]?.[pr.category] ?? 1) > 0);
     if (pr.sourceName && pr.sourceName !== 'all' && !catSources.includes(pr.sourceName)) {
       pr.sourceName = 'all';
+    }
+    if (pr.category === 'TIU' && pr.source === 'local' && pr.tiuFormat === 'baru' && tiuBaruCount === 0) {
+      pr.tiuFormat = 'all';
     }
 
     if (pr.phase === 'setup') {
@@ -813,12 +864,12 @@ export function createSimulationModule({ getMeta, onRefreshMeta, onNavigate, onJ
           </div>
           ${
             meta.isAdmin && pr.source === 'local'
-              ? `<div class="opt full">
+              ? `<div class="opt ${pr.category === 'TIU' && tiuBaruCount > 0 ? '' : 'full'}">
                   <label for="prPkg">Filter Paket / Sumber (Hanya Section ${esc(pr.category)} dari paket terpilih)</label>
                   <select id="prPkg">${pkgOptionsHtml}</select>
                 </div>`
               : meta.isAdmin && pr.source === 'ai'
-                ? `<div class="opt full">
+                ? `<div class="opt ${pr.category === 'TIU' ? '' : 'full'}">
                     <label for="prDiff">Tingkat Kesulitan AI</label>
                     <select id="prDiff">
                       <option value="Sedang-HOTS" ${pr.difficulty === 'Sedang-HOTS' ? 'selected' : ''}>Standar CAT BKN (Sedang – HOTS)</option>
@@ -826,6 +877,22 @@ export function createSimulationModule({ getMeta, onRefreshMeta, onNavigate, onJ
                     </select>
                   </div>`
                 : ''
+          }
+          ${
+            pr.category === 'TIU' && ((pr.source === 'local' && tiuBaruCount > 0) || (meta.isAdmin && pr.source === 'ai'))
+              ? `<div class="opt ${!meta.isAdmin ? 'full' : ''}">
+                  <label for="prTiuFormat">Format Soal TIU</label>
+                  <select id="prTiuFormat">
+                    ${
+                      pr.source === 'ai'
+                        ? `<option value="baru" ${pr.tiuFormat !== 'standar' ? 'selected' : ''}>TIU Format Baru (HOTS, Analogi Kalimat, Soal Cerita &amp; X vs Y)</option>
+                           <option value="standar" ${pr.tiuFormat === 'standar' ? 'selected' : ''}>Standar / Campuran</option>`
+                        : `<option value="all" ${pr.tiuFormat === 'all' ? 'selected' : ''}>Semua Format TIU (${counts.TIU} soal)</option>
+                           <option value="baru" ${pr.tiuFormat === 'baru' ? 'selected' : ''}>Khusus TIU Format Baru (${tiuBaruCount} soal)</option>`
+                    }
+                  </select>
+                </div>`
+              : ''
           }
         </div>
 
@@ -869,6 +936,8 @@ export function createSimulationModule({ getMeta, onRefreshMeta, onNavigate, onJ
       if (pkg) pkg.onchange = (e) => (pr.sourceName = e.target.value);
       const diff = root.querySelector('#prDiff');
       if (diff) diff.onchange = (e) => (pr.difficulty = e.target.value);
+      const tiuFmt = root.querySelector('#prTiuFormat');
+      if (tiuFmt) tiuFmt.onchange = (e) => (pr.tiuFormat = e.target.value);
       root.querySelector('#prTimerChk').onchange = (e) => (pr.useTimer = e.target.checked);
       root.querySelector('#prStartBtn').onclick = startPracticeSession;
       return;
@@ -1054,6 +1123,7 @@ export function createSimulationModule({ getMeta, onRefreshMeta, onNavigate, onJ
         subCategory: pr.subCategory,
         source: pr.source,
         sourceName: pr.sourceName,
+        tiuFormat: pr.source === 'ai' && pr.tiuFormat === 'all' ? 'baru' : pr.tiuFormat,
         count: pr.count,
         difficulty: pr.difficulty,
       });

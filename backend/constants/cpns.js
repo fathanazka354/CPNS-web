@@ -154,12 +154,16 @@ function normalizeQuestion(raw, fallbackSource = 'Bank Lokal') {
   const question = String(raw?.question || raw?.stem || '').trim();
   if (!question) return null;
 
+  const rawFmt = String(raw?.format || raw?.questionFormat || '').trim().toLowerCase();
+  const format = rawFmt === 'baru' ? 'baru' : rawFmt === 'lama' ? 'lama' : '';
+
   return {
     id: String(raw?.id || `${category.toLowerCase()}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`),
     category,
     subCategory,
     source: String(raw?.source || fallbackSource).trim() || fallbackSource,
     difficulty: String(raw?.difficulty || 'Sedang').trim(),
+    ...(format ? { format } : {}),
     question,
     options,
     correctAnswer,

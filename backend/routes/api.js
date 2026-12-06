@@ -127,12 +127,14 @@ async function handleApiRequest(req, res, pathname) {
     const openReportsCount = session
       ? readReports().filter((r) => r.status === 'open').length
       : 0;
+    const tiuBaruCount = questions.filter((q) => q.category === 'TIU' && q.format === 'baru').length;
     return sendJson(res, 200, {
       categories: SKD_CATEGORIES,
       presets: MOCK_PRESETS,
       sources,
       sourceBreakdown,
       counts,
+      tiuBaruCount,
       aiConfigured: isAiConfigured(),
       provider: config.aiProvider,
       model: getActiveModel(),
@@ -176,6 +178,13 @@ async function handleApiRequest(req, res, pathname) {
     requireAdmin(req);
     const payload = await readJsonBody(req);
     let items = Array.isArray(payload?.questions) ? payload.questions : [payload];
+    if (payload?.format === 'baru') {
+      items = items.map((item) =>
+        item && (item.category === 'TIU' || payload.formatScope === 'ALL')
+          ? { ...item, format: item.format || 'baru' }
+          : item
+      );
+    }
     if (payload?.autoGenerateExplanation && isAiConfigured()) {
       const enriched = await generateExplanationsForQuestions({
         questions: items,

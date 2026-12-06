@@ -15,9 +15,11 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
     aiCounts: { TWK: 5, TIU: 5, TKP: 5 },
     aiSubs: { TWK: 'random', TIU: 'random', TKP: 'random' },
     aiDifficulty: 'Sedang-HOTS',
+    aiTiuFormat: 'baru',
     aiTopicFocus: '',
     aiSourceLabel: '',
     previewSectionFilter: 'ALL',
+    markTiuBaru: false,
     // Image import state
     images: [], // [{ fileName, mimeType, base64, dataUrl }]
     // PDF & text state
@@ -211,6 +213,7 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
             <select class="js-imp-sub" data-idx="${idx}" style="height:30px;font-size:12.5px">
               ${subOpts.map((s) => `<option value="${esc(s)}" ${q.subCategory === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}
             </select>
+            ${q.category === 'TIU' && q.format === 'baru' ? '<span class="pill ok">Format Baru</span>' : ''}
             ${!hasExpl ? '<span class="pill warn">Belum ada pembahasan</span>' : ''}
             ${questionNeedsVisual(q) ? '<span class="pill warn">Perlu Lampirkan Gambar</span>' : ''}
           </div>
@@ -453,6 +456,17 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
             <option value="Mudah-Sedang" ${st.aiDifficulty === 'Mudah-Sedang' ? 'selected' : ''}>Dasar – Menengah</option>
           </select>
         </div>
+        ${
+          st.aiCategory === 'TIU' || st.aiCategory === 'ALL'
+            ? `<div class="opt">
+                <label for="aiTiuFormat">Standar Format Soal TIU</label>
+                <select id="aiTiuFormat">
+                  <option value="baru" ${st.aiTiuFormat === 'baru' ? 'selected' : ''}>TIU Format Baru (HOTS, Analogi Kalimat, Cerita &amp; X vs Y)</option>
+                  <option value="standar" ${st.aiTiuFormat === 'standar' ? 'selected' : ''}>Standar / Campuran (Umum)</option>
+                </select>
+              </div>`
+            : ''
+        }
         <div class="opt">
           <label for="aiGenLabel">Nama Paket / Sumber (Opsional)</label>
           <input id="aiGenLabel" type="text" value="${esc(st.aiSourceLabel)}" placeholder="${isMulti ? 'Contoh: Tryout SKD AI Paket 1' : 'Contoh: Paket AI TWK Batch 1'}">
@@ -504,6 +518,10 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
         <label class="chk">
           <input type="checkbox" id="impGenExpl" ${st.generateExplanation ? 'checked' : ''}>
           Otomatis selesaikan &amp; generate kunci + pembahasan dengan AI jika upload hanya berisi soal
+        </label>
+        <label class="chk">
+          <input type="checkbox" id="impMarkTiuBaru" ${st.markTiuBaru ? 'checked' : ''}>
+          Tandai soal TIU dari upload ini sebagai <b>TIU Format Baru</b> (bisa difilter di Latihan &amp; Mock)
         </label>
       </div>
       <div class="row">
@@ -617,6 +635,10 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
         <label class="chk">
           <input type="checkbox" id="impGenExpl" ${st.generateExplanation ? 'checked' : ''}>
           Otomatis tentukan kunci &amp; generate pembahasan dengan AI jika dokumen/teks hanya berisi soal
+        </label>
+        <label class="chk">
+          <input type="checkbox" id="impMarkTiuBaru" ${st.markTiuBaru ? 'checked' : ''}>
+          Tandai soal TIU dari dokumen/teks ini sebagai <b>TIU Format Baru</b> (bisa difilter di Latihan &amp; Mock)
         </label>
         ${
           st.previewQuestions.length > 0
@@ -759,6 +781,14 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
               <select id="edSub" style="height:30px;font-size:12.5px">
                 ${subOpts.map((s) => `<option value="${esc(s)}" ${d.subCategory === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}
               </select>
+              ${
+                d.category === 'TIU'
+                  ? `<select id="edFormat" style="height:30px;font-size:12.5px" aria-label="Format Soal TIU">
+                      <option value="" ${!d.format ? 'selected' : ''}>Format Standar / 2024</option>
+                      <option value="baru" ${d.format === 'baru' ? 'selected' : ''}>TIU Format Baru</option>
+                    </select>`
+                  : ''
+              }
             </div>
             <button type="button" class="btn-sm ghost" id="bkCancelEditBtn">${icon('x', 14)}<span>Batal</span></button>
           </div>
@@ -828,6 +858,7 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
             <span class="cat-pill ${catClass(q.category)}">${esc(q.category)}</span>
             <span class="pill">${esc(q.subCategory)}</span>
             <span class="pill">${esc(q.source)}</span>
+            ${q.category === 'TIU' && q.format === 'baru' ? '<span class="pill ok">Format Baru</span>' : ''}
             ${!q.explanation ? '<span class="pill warn">Belum ada pembahasan</span>' : ''}
             ${questionNeedsVisual(q) ? '<span class="pill warn">Perlu Gambar</span>' : ''}
           </div>
@@ -1111,6 +1142,8 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
       if (aiCnt) aiCnt.onchange = (e) => (st.aiCount = Number(e.target.value));
       const aiDiff = root.querySelector('#aiGenDiff');
       if (aiDiff) aiDiff.onchange = (e) => (st.aiDifficulty = e.target.value);
+      const aiTiuFmt = root.querySelector('#aiTiuFormat');
+      if (aiTiuFmt) aiTiuFmt.onchange = (e) => (st.aiTiuFormat = e.target.value);
       const aiLbl = root.querySelector('#aiGenLabel');
       if (aiLbl) aiLbl.oninput = (e) => (st.aiSourceLabel = e.target.value);
       const aiFoc = root.querySelector('#aiGenFocus');
@@ -1154,6 +1187,7 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
                 subCategory,
                 count: batchCount,
                 difficulty: st.aiDifficulty,
+                tiuFormat: st.aiTiuFormat,
                 topicFocus: st.aiTopicFocus,
                 sourceLabel: label,
                 saveToBank: false,
@@ -1393,6 +1427,8 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
       if (modeEl) modeEl.onchange = (e) => (st.mode = e.target.value);
       const genEl = root.querySelector('#impGenExpl');
       if (genEl) genEl.onchange = (e) => (st.generateExplanation = e.target.checked);
+      const markTiuEl = root.querySelector('#impMarkTiuBaru');
+      if (markTiuEl) markTiuEl.onchange = (e) => (st.markTiuBaru = e.target.checked);
 
       const parseRangeSpec = (rawRange) => {
         const clean = String(rawRange || 'all').trim();
@@ -1712,6 +1748,7 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
             const label = st.sourceLabel || st.previewQuestions[0]?.source || st.fileName || 'Paket Admin';
             await api.saveQuestionsBatch({
               sourceLabel: label,
+              format: st.markTiuBaru ? 'baru' : '',
               questions: st.previewQuestions,
             });
             st.previewQuestions = [];
@@ -1971,6 +2008,8 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
         }
         st.editDraft.correctAnswer = root.querySelector('#edAns')?.value || st.editDraft.correctAnswer;
         st.editDraft.subCategory = root.querySelector('#edSub')?.value || st.editDraft.subCategory;
+        const edFmt = root.querySelector('#edFormat');
+        if (edFmt) st.editDraft.format = edFmt.value;
         st.editDraft.explanation = root.querySelector('#edExpl')?.value ?? st.editDraft.explanation;
         st.editDraft.keyTip = root.querySelector('#edTip')?.value ?? st.editDraft.keyTip;
         st.editDraft.commonTrap = root.querySelector('#edTrap')?.value ?? st.editDraft.commonTrap;
@@ -2091,6 +2130,7 @@ export function createBankModule({ getMeta, onRefreshMeta, onLaunchPackageSim, o
           const patch = {
             category: cat,
             subCategory: root.querySelector('#edSub')?.value || st.editDraft.subCategory,
+            format: cat === 'TIU' ? (root.querySelector('#edFormat')?.value ?? st.editDraft.format ?? '') : '',
             question,
             options,
             correctAnswer: root.querySelector('#edAns')?.value || st.editDraft.correctAnswer,

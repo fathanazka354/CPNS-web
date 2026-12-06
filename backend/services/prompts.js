@@ -13,17 +13,29 @@ function buildGenerateCpnsQuestionsPrompt({
   count = 5,
   difficulty = 'Sedang-HOTS',
   topicFocus = '',
+  tiuFormat = 'baru',
   avoidQuestions = [],
 }) {
   const cfg = SKD_CATEGORIES[category] || SKD_CATEGORIES.TWK;
   const subList = cfg.subCategories.join(', ');
   const subNote = subCategory && subCategory !== 'random'
     ? `Fokus khusus pada sub-materi: "${subCategory}".`
-    : `Sebarkan secara merata di antara sub-materi resmi: ${subList}.`;
+    : category === 'TIU' && tiuFormat === 'baru'
+      ? `Distribusikan pada sub-materi TIU Format Baru: Analogi Verbal (Analogi Kalimat), Silogisme, Penalaran Analitis, Perbandingan Kuantitatif (X vs Y), Soal Cerita Kontekstual.`
+      : `Sebarkan secara merata di antara sub-materi resmi: ${subList}.`;
   const focusNote = topicFocus ? `Penekanan topik/konteks tambahan: "${topicFocus}".` : '';
   const avoidBlock = avoidQuestions.length
     ? `\nJangan ulangi soal-soal berikut:\n- ${avoidQuestions.slice(0, 8).join('\n- ')}`
     : '';
+
+  const tiuFormatBaruRule =
+    category === 'TIU' && tiuFormat === 'baru'
+      ? `\nATURAN TIU FORMAT BARU (WAJIB DIPATUHI):
+- Fokus utama pada penalaran logis, literasi, & pemecahan masalah (HOTS), BUKAN hafalan kosakata atau hitung cepat aljabar mentah.
+- VERBAL: DILARANG membuat soal Sinonim, Antonim, atau analogi 2 kata singkat (A : B = C : D). Soal Analogi WAJIB berbentuk ANALOGI KALIMAT (mencari kalimat dengan pola hubungan sebab-akibat/fungsi/logika yang setara dengan kalimat soal).
+- NUMERIK: Dominankan SOAL CERITA KONTEKSTUAL multi-langkah dan PERBANDINGAN KUANTITATIF (X vs Y / P vs Q), hindari aljabar langsung atau deret angka sederhana yang terlalu singkat.
+- PANJANG & LITERASI: Gunakan teks narasi yang lebih panjang dan kontekstual (3–6 kalimat untuk soal cerita/analitis/silogisme) yang menguji kemampuan skimming cepat.`
+      : '';
 
   const tkpRule =
     category === 'TKP'
@@ -35,7 +47,7 @@ function buildGenerateCpnsQuestionsPrompt({
       : `ATURAN KHUSUS ${category}:
 - Gunakan standar soal HOTS SKD CPNS BKN terbaru (analitis, berbasis studi kasus/penerapan untuk TWK, atau penalaran logis/numerik akurat untuk TIU).
 - Pastikan hanya ada 1 jawaban paling tepat ("correctAnswer": "A"|"B"|"C"|"D"|"E") dan 4 pengecoh yang logis.
-- Verifikasi perhitungan matematika/silogisme 100% akurat dan PASTIKAN huruf "correctAnswer" menunjuk ke opsi yang benar-benar berisi nilai hasil hitungan/analisis (misal jika hasil = 25 dan C = "25", maka "correctAnswer" wajib "C", jangan tertukar huruf)!`;
+- Verifikasi perhitungan matematika/silogisme 100% akurat dan PASTIKAN huruf "correctAnswer" menunjuk ke opsi yang benar-benar berisi nilai hasil hitungan/analisis (misal jika hasil = 25 dan C = "25", maka "correctAnswer" wajib "C", jangan tertukar huruf)!${tiuFormatBaruRule}`;
 
   return `Kamu adalah penyusun soal & tutor ahli SKD CPNS BKN / KemenPAN-RB Indonesia.
 Buat tepat ${count} soal latihan ${category} (${cfg.name}) tingkat kesulitan ${difficulty}.
